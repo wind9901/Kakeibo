@@ -792,6 +792,25 @@ details.more summary { cursor: pointer; padding: 12px 16px; font-weight: 650; fo
 .btn.danger:not(.sm) { width: auto; padding-inline: 20px; }
 .icon-btn.sm { width: 34px; height: 34px; flex: none; }
 .icon-btn.sm svg { width: 17px; height: 17px; }
+/* ---- 日本／台灣切換 ---- */
+.title-row { display: flex; align-items: center; gap: 10px; }
+.reg-seg { display: inline-flex; background: var(--surface-2); border-radius: 99px; padding: 3px; box-shadow: inset 0 0 0 1px var(--line); }
+.reg-seg button { border: 0; background: none; color: var(--ink-2); font-size: 13px; font-weight: 700; padding: 5px 11px; border-radius: 99px; font-family: inherit; }
+.reg-seg button.on { background: var(--brand); color: #fff; }
+html.reg-tw .hero { background: linear-gradient(135deg, #7a2e3a, #a44a4f); }
+html.reg-tw .reg-seg button.on { background: #a44a4f; }
+#h-tw:empty { display: none; }
+#h-tw { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.tw-sum { padding: 6px 16px; }
+.tw-sum .tot { font-weight: 800; }
+.loan-card { display: block; width: 100%; text-align: left; border: 0; color: var(--ink); font-family: inherit; padding: 14px 16px; }
+.loan-card .lc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.loan-card .lc-h b { font-size: 16px; }
+.loan-card .lc-h .faint { font-size: 12px; }
+.loan-card .lc-n { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.loan-card .lc-n div { background: var(--bg); border-radius: 12px; padding: 8px 10px; }
+.loan-card .lc-n small { display: block; font-size: 11.5px; color: var(--muted); }
+.loan-card .lc-n b { font-size: 15px; }
 /* ---- 資產 ---- */
 .inv-hero .lbl { align-items: center; }
 .inv-cur { display: inline-flex; background: rgba(255,255,255,.14); border-radius: 99px; padding: 2px; gap: 2px; }
@@ -879,7 +898,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 <header class="appbar">
   <div>
     <div class="sub" id="hdrSub"></div>
-    <h1 id="hdrTitle">首頁</h1>
+    <div class="title-row"><h1 id="hdrTitle">首頁</h1><div class="reg-seg" id="regSeg" role="group" aria-label="地區"><button data-reg="jp" class="on">日本</button><button data-reg="tw">台灣</button></div></div>
   </div>
   <div class="acts">
     <button class="pill" id="syncPill"></button>
@@ -915,6 +934,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
     <div class="sec-h first"><h2>帳戶</h2><span><button class="link" id="lnkAccAdd">＋ 新增</button>　<button class="link" id="lnkAccMgr">管理</button></span></div>
     <div class="chips" id="accTabs" style="margin-bottom:10px"></div>
     <div class="hscroll" id="accScroll"></div>
+    <div id="h-tw"></div>
     <div id="recentWrap"><div class="sec-h"><h2>最近紀錄</h2><button class="link" data-goto="list">查看全部</button></div>
     <div id="recent"></div></div>
     </div>

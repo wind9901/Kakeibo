@@ -266,8 +266,8 @@ async function reload() {
   S.photos = (await DB.all('photos')).length;
 }
 const pendingCount = () => S.ops.length;
-const BASE_TYPES = ['銀行', '信用卡', '現金', '電子錢包', 'Point卡'];
-const TYPE_ICON_N = { '銀行': 'bank', '信用卡': 'card', '現金': 'cash', '電子錢包': 'wallet', 'Point卡': 'ticket' };
+const BASE_TYPES = ['銀行', '信用卡', '現金', '電子錢包', 'Point卡', '貸款'];
+const TYPE_ICON_N = { '銀行': 'bank', '信用卡': 'card', '現金': 'cash', '電子錢包': 'wallet', 'Point卡': 'ticket', '貸款': 'home' };
 const typeIcon = (t, cls) => icon(TYPE_ICON_N[t] || 'tag', cls);
 function accountTypes() {
   const out = BASE_TYPES.slice();
@@ -382,7 +382,9 @@ async function sync(manual) {
     if (!rest.some(o => o.op === 'settings') && d.settings && d.settings.monthStart && d.settings.monthStart !== S.prefs.monthStart) { S.prefs.monthStart = d.settings.monthStart; await persist('prefs'); S.listMonth = S.anaMonth = cycleKey(today()); }
     if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.accOrder) && d.settings && Array.isArray(d.settings.accOrder) && d.settings.accOrder.length) { S.prefs.accOrder = d.settings.accOrder; await persist('prefs'); }
     if (!rest.some(o => o.op === 'settings' && o.settings && 'defaultPay' in o.settings) && d.settings && d.settings.defaultPay) { S.prefs.defaultPay = d.settings.defaultPay; await persist('prefs'); }
-    if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.brokers) && d.settings && Array.isArray(d.settings.brokers)) { S.prefs.brokers = d.settings.brokers; await persist('prefs'); }
+    for (const k of ['brokers', 'accRegion', 'loans']) {
+      if (!rest.some(o => o.op === 'settings' && o.settings && o.settings[k]) && d.settings && d.settings[k] && typeof d.settings[k] === 'object') { S.prefs[k] = d.settings[k]; await persist('prefs'); }
+    }
     if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.cardBills) && d.settings && d.settings.cardBills && typeof d.settings.cardBills === 'object') { S.prefs.cardBills = d.settings.cardBills; await persist('prefs'); }
     const acTypes = (d.accountTypes || []).concat(rest.filter(o => o.op === 'accountType').map(o => o.name));
     S.meta = { accountTypes: acTypes, accounts, categories: d.categories, stores: d.stores, trips: trips.filter(t => !delTrips.has(t.id)), settings: d.settings, sheetUrl: d.sheetUrl };
@@ -442,6 +444,43 @@ function latestRate() {
   return t ? t.rate : 4.8;
 }
 
+// ---------- 地區：日本／台灣（頂部切換，兩邊的頁面完全分開）----------
+const REG = () => S.prefs.region === 'tw' ? 'tw' : 'jp';
+const RC = () => REG() === 'tw' ? 'TWD' : 'JPY';
+const rm = v => money(v, RC());
+/** 帳戶屬於哪一區：設定裡指定的 → 台幣帳戶、貸款、台灣發行的卡（Richart 等）＝台灣 → 其他＝日本 */
+const accRegion = a => !a ? 'jp' : ((S.prefs.accRegion || {})[a.name] || (a.currency === 'TWD' || a.type === '貸款' || wantsTwd(a) ? 'tw' : 'jp'));
+/** 這區要算的紀錄：日幣的算日本（包含 Richart 在日本刷的），台幣的算台灣。
+ *  台灣區把金額欄換成台幣（_jpy 保留原本的日圓），所以首頁、明細、分析都直接用同一套計算 */
+let _rt = null;
+function RT() {
+  if (_rt && _rt.reg === REG() && _rt.src === S.txs) return _rt.out;
+  const tw = REG() === 'tw';
+  const out = tw ? S.txs.filter(t => t.currency === 'TWD').map(t => Object.assign({}, t, { jpy: t.original, _jpy: t.jpy })) : S.txs.filter(t => t.currency !== 'TWD');
+  _rt = { reg: REG(), src: S.txs, out };
+  Promise.resolve().then(() => { _rt = null; });
+  return out;
+}
+/** 帳戶餘額換成這區的幣別 */
+function accRegAmt(a) {
+  if (REG() !== 'tw') return a.jpy;
+  if (a.currency === 'TWD') return a.balance;
+  const d = showsTwd(a) ? dispBalance(a) : null;
+  return d != null ? d : a.balance / latestRate();
+}
+async function setRegion(r) {
+  if (REG() === r) return;
+  S.prefs.region = r; await persist('prefs');
+  _rt = null; S.accTab = '全部'; S.listAcc = ''; S.prefs.anaCats = [];
+  renderRegion(); renderPage();
+  toast(r === 'tw' ? '台灣帳務' : '日本帳務', 1200);
+}
+function renderRegion() {
+  const tw = REG() === 'tw';
+  document.documentElement.classList.toggle('reg-tw', tw);
+  $$('#regSeg button').forEach(b => b.classList.toggle('on', b.dataset.reg === REG()));
+}
+
 // ---------- 計算 ----------
 function amtIn(t, accName, side) {
   const a = accMap()[accName];
@@ -467,14 +506,14 @@ function balances() {
     const b = Math.round(bal[a.name] * 100) / 100;
     return Object.assign({}, a, { balance: b, jpy: a.currency === 'TWD' ? b * r : b });
   });
-  const assets = list.filter(a => a.type !== '信用卡').reduce((s, a) => s + a.jpy, 0);
-  const debt = list.filter(a => a.type === '信用卡').reduce((s, a) => s + Math.min(0, a.jpy), 0);
+  const assets = list.filter(a => a.type !== '信用卡' && a.type !== '貸款').reduce((s, a) => s + a.jpy, 0);
+  const debt = list.filter(a => a.type === '信用卡' || a.type === '貸款').reduce((s, a) => s + Math.min(0, a.jpy), 0);
   return { list, assets, debt, net: assets + debt };
 }
 function stats(from, to) {
   const am = accMap();
   const s = { income: 0, expense: 0, byCat: {}, byPay: {}, byStore: {}, transfers: [], count: 0, twd: 0, twdJpy: 0, daily: {}, tripExp: 0, tripInc: 0, exclExp: 0, exclInc: 0 };
-  S.txs.forEach(t => {
+  RT().forEach(t => {
     if (t.date < from || t.date > to) return;
     // 出差：另計，不併入日常收支
     if (t.trip && t.type !== '振替') { if (t.type === '支出') s.tripExp += t.jpy; else s.tripInc += t.jpy; return; }
@@ -545,7 +584,7 @@ function txRow(t) {
   const sign = t.type === '收入' ? '+' : t.type === '支出' ? '-' : '';
   const cls = t.type === '收入' ? 'inc' : '';
   const acc = am[t.account];
-  const other = t.currency !== 'JPY' ? `<small>≈ ${yen(t.jpy)}</small>` : Number(t.twd) > 0 && wantsTwd(acc) ? `<small class="twd">≈ ${money(t.twd, 'TWD')}</small>` : '';
+  const other = t.currency !== 'JPY' ? `<small>≈ ${yen(t._jpy != null ? t._jpy : t.jpy)}</small>` : Number(t.twd) > 0 && wantsTwd(acc) ? `<small class="twd">≈ ${money(t.twd, 'TWD')}</small>` : '';
   return `<button class="tx" data-id="${esc(t.id)}">
     <div class="ico" style="background:${hashTint(t.category)}">${c.icon}</div>
     <div class="mid"><b>${esc(title)}</b><small>${t._pending ? '<span class="badge pend">待同步</span> ' : ''}${t.trip ? `<span class="badge trip">${icon('plane', 'ii')}出差</span> ` : ''}${isExcluded(t) ? '<span class="badge excl">不計入</span> ' : ''}${t.group ? '<span class="badge">拆分</span> ' : ''}${instN(t) ? `<span class="badge inst">分${instN(t)}期</span> ` : ''}${esc(sub)}</small></div>
@@ -650,13 +689,14 @@ function renderHome() {
   const pEnd = addDays(pr.from, offset);
   const prevSame = stats(pr.from, pEnd > pr.to ? pr.to : pEnd);
   const b = balances();
-  $('#h-month').innerHTML = `${Number(ym.slice(5))}月支出${monthStartDay() > 1 ? `<small style="opacity:.7;margin-left:6px">${fmtMD(cr.from)}–${fmtMD(cr.to)}</small>` : ''}`;
+  renderTwHome(b);
+  $('#h-month').innerHTML = `${REG() === 'tw' ? '台灣・' : ''}${Number(ym.slice(5))}月支出${monthStartDay() > 1 ? `<small style="opacity:.7;margin-left:6px">${fmtMD(cr.from)}–${fmtMD(cr.to)}</small>` : ''}`;
   const cmp = pctChip(cur.expense, prevSame.expense);
   $('#h-cmp').textContent = cmp ? '比上月同期 ' + cmp : '本月';
-  $('#h-exp').innerHTML = `<small>¥</small>${Math.round(cur.expense).toLocaleString('ja-JP')}`;
-  $('#h-inc').textContent = yen(cur.income);
-  $('#h-net').textContent = yen(cur.net);
-  const sep = [cur.tripExp ? `出差 ${yen(cur.tripExp)}` : '', cur.exclExp ? `不計入 ${yen(cur.exclExp)}` : ''].filter(Boolean);
+  $('#h-exp').innerHTML = `<small>${REG() === 'tw' ? 'NT$' : '¥'}</small>${Math.round(cur.expense).toLocaleString('ja-JP')}`;
+  $('#h-inc').textContent = rm(cur.income);
+  $('#h-net').textContent = rm(cur.net);
+  const sep = [cur.tripExp ? `出差 ${rm(cur.tripExp)}` : '', cur.exclExp ? `不計入 ${rm(cur.exclExp)}` : ''].filter(Boolean);
   $('#h-trip').innerHTML = sep.length ? '另計：' + sep.join('・') : '';
   $('#h-trip').classList.toggle('hidden', !sep.length);
 
@@ -668,7 +708,7 @@ function renderHome() {
   if ($('#bn-conn')) $('#bn-conn').onclick = () => openSettings();
   if ($('#bn-draft')) $('#bn-draft').onclick = () => { if (S.drafts.length > 1) { S.multi = { ids: S.drafts.map(d => d.id), errs: [] }; openMulti(); } else openDraft(S.drafts[0]); };
 
-  const vis = new Set(visibleAccounts().map(a => a.name));
+  const vis = new Set(visibleAccounts().filter(a => accRegion(a) === REG()).map(a => a.name));
   const shown = b.list.filter(a => vis.has(a.name));
   const tabs = ['全部'].concat(accountTypes().filter(t => shown.some(a => a.type === t)));
   if (!tabs.includes(S.accTab)) S.accTab = '全部';
@@ -676,9 +716,9 @@ function renderHome() {
   $$('#accTabs [data-at]').forEach(x => x.onclick = () => { S.accTab = x.dataset.at; renderHome(); });
   const ord = accOrderIndex();
   const inTab = shown.filter(a => S.accTab === '全部' || a.type === S.accTab).sort((x, y) => ord(x.name) - ord(y.name));
-  const tabSum = inTab.reduce((s2, a) => s2 + a.jpy, 0);
+  const tabSum = inTab.reduce((s2, a) => s2 + accRegAmt(a), 0);
   const accCard = a => {
-    const head = `<div class="t"><span>${typeIcon(a.type, 'ii')} ${esc(a.type)}</span>${dispCur(a) === 'TWD' ? '<span class="badge twd">TWD</span>' : ''}</div><div class="n">${esc(a.name)}</div>`;
+    const head = `<div class="t"><span>${typeIcon(a.type, 'ii')} ${esc(a.type)}</span>${dispCur(a) === 'TWD' && REG() !== 'tw' ? '<span class="badge twd">TWD</span>' : ''}</div><div class="n">${esc(a.name)}</div>`;
     const dc = dispCur(a), db = showsTwd(a) ? dispBalance(a) : a.balance;
     if (a.type === '信用卡' && (closeDayOf(a) || Number(a.limit))) {
       // 信用卡：顯示本期（結帳日區間）已使用，小字寫總額度與剩餘額度
@@ -697,11 +737,17 @@ function renderHome() {
         <div class="s" style="white-space:nowrap">本期已用 ${fmtMD(c.from)}–${fmtMD(c.to)}</div>
         ${c.limit ? `<div class="lim num">總額度 ${money(c.limit, dc)}</div><div class="lim num">剩餘 <span class="${c.left < 0 ? 'exp' : ''}">${money(c.left, dc)}</span></div>` : ''}</div>`;
     }
+    if (a.type === '貸款') {
+      const ls = loanSummary(a.name);
+      return `<div class="acc-card" data-acc="${esc(a.name)}">${head}
+      <div class="b num" style="font-size:19px">${money(Math.round(-Math.min(0, db)), dc)}</div>
+      <div class="s">${ls && ls.next ? `${fmtMD(ls.next.date)} 扣 ${money(ls.next.pay, dc)}` : '剩餘本金'}</div></div>`;
+    }
     return `<div class="acc-card" data-acc="${esc(a.name)}">${head}
     <div class="b num ${db < 0 ? 'exp' : ''}">${money(db, dc)}</div>
     <div class="s">${a.type === '信用卡' ? (a.balance < 0 ? '未繳金額' : '無未繳') : a.currency === 'TWD' ? '≈ ' + yen(a.jpy) : '&nbsp;'}</div></div>`;
   };
-  $('#accScroll').innerHTML = (S.accTab !== '全部' ? `<div class="acc-card tot"><div class="t">${esc(S.accTab)} 合計</div><div class="n">${inTab.length} 個帳戶</div><div class="b num ${tabSum < 0 ? 'exp' : ''}">${yen(tabSum)}</div><div class="s">&nbsp;</div></div>` : '') + inTab.map(accCard).join('') +
+  $('#accScroll').innerHTML = (S.accTab !== '全部' ? `<div class="acc-card tot"><div class="t">${esc(S.accTab)} 合計</div><div class="n">${inTab.length} 個帳戶</div><div class="b num ${tabSum < 0 ? 'exp' : ''}">${rm(tabSum)}</div><div class="s">&nbsp;</div></div>` : '') + inTab.map(accCard).join('') +
     `<button class="acc-card" id="accAddCard" style="border:2px dashed var(--line-2);box-shadow:none;background:none;text-align:center;color:var(--ink-2)"><div style="font-size:26px">＋</div><div style="font-size:13px;font-weight:650">新增帳戶</div></button>`;
   $('#accAddCard').onclick = () => openAccountEditor(S.accTab !== '全部' ? S.accTab : '');
   $$('#accScroll [data-acc]').forEach(c => c.onclick = () => { if (accDragJustEnded) return; openAccount(c.dataset.acc); });
@@ -711,9 +757,9 @@ function renderHome() {
   const mx = Math.max(1, ...top.map(x => x[1]));
   $('#h-cats').innerHTML = top.length ? top.map(([k, v]) => `<div class="cbar drill" data-dc="${esc(k)}"><div class="ico" style="background:${hashTint(k)}">${catInfo('支出', k).icon}</div>
     <div><div class="nm"><span>${esc(k)}</span><small>${Math.round(v / cur.expense * 100)}%</small></div><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div></div></div>
-    <div class="v num">${yen(v)}</div><span class="chev">›</span></div>`).join('') : '<div class="empty" style="padding:12px">本月尚無支出</div>';
+    <div class="v num">${rm(v)}</div><span class="chev">›</span></div>`).join('') : '<div class="empty" style="padding:12px">本月尚無支出</div>';
   $$('#h-cats [data-dc]').forEach(x => x.onclick = () => openDrill({ ym, cat: x.dataset.dc }));
-  const rec = S.txs.slice(0, 6);
+  const rec = RT().slice(0, 6);
   $('#recent').innerHTML = rec.length ? `<div class="tx-group">${rec.map(txRow).join('')}</div>`
     : `<div class="card empty"><span class="em">${icon('pencil')}</span>還沒有紀錄，從「拍收據」或「＋」開始吧</div>`;
   bindTx($('#recent'));
@@ -765,18 +811,18 @@ function renderList() {
   if ($('#l-q').value.trim() !== q) $('#l-q').value = q;
   $('#l-qx').classList.toggle('hidden', !q);
   const accSel = $('#l-acc');
-  accSel.innerHTML = '<option value="">所有帳戶</option>' + S.meta.accounts.map(a => `<option ${a.name === S.listAcc ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+  accSel.innerHTML = '<option value="">所有帳戶</option>' + S.meta.accounts.filter(a => accRegion(a) === REG()).map(a => `<option ${a.name === S.listAcc ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
   // 有搜尋字時搜尋全部期間
-  let txs = match ? S.txs.filter(match) : S.txs.filter(t => inCycle(t, ym));
+  let txs = match ? RT().filter(match) : RT().filter(t => inCycle(t, ym));
   if (S.listAcc) txs = txs.filter(t => t.account === S.listAcc || t.toAccount === S.listAcc);
   const st = { inc: 0, out: 0, trip: 0 };
   st.excl = 0;
   txs.forEach(t => { if (t.trip && t.type !== '振替') { if (t.type === '支出') st.trip += t.jpy; return; } if (isExcluded(t)) { if (t.type === '支出') st.excl += t.jpy; return; } if (t.type === '收入') st.inc += t.jpy; if (t.type === '支出') st.out += t.jpy; });
-  const notes = [st.trip ? `出差 ${yen(st.trip)}` : '', st.excl ? `不計入日常 ${yen(st.excl)}` : ''].filter(Boolean);
+  const notes = [st.trip ? `出差 ${rm(st.trip)}` : '', st.excl ? `不計入日常 ${rm(st.excl)}` : ''].filter(Boolean);
   $('#l-tripNote').textContent = notes.length ? notes.join('、') + ' 另計，不含在上面的支出' : '';
   $('#l-tripNote').classList.toggle('hidden', !notes.length);
-  $('#l-in').textContent = yen(st.inc); $('#l-out').textContent = yen(st.out);
-  $('#l-net').textContent = yen(st.inc - st.out);
+  $('#l-in').textContent = rm(st.inc); $('#l-out').textContent = rm(st.out);
+  $('#l-net').textContent = rm(st.inc - st.out);
   if (S.listFilter === '出差') txs = txs.filter(t => t.trip);
   else if (S.listFilter === '不計入') txs = txs.filter(isExcluded);
   else if (S.listFilter !== '全部') txs = txs.filter(t => t.type === S.listFilter);
@@ -785,11 +831,11 @@ function renderList() {
   const LIMIT = 400;
   const shown = match ? txs.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, LIMIT) : txs;
   shown.forEach(t => (groups[t.date] = groups[t.date] || []).push(t));
-  const note = match ? `<div class="search-note">找到 ${txs.length} 筆（全部期間）・支出合計 ${yen(txs.filter(t => t.type === '支出').reduce((a, t) => a + t.jpy, 0))}${txs.length > LIMIT ? `，顯示最近 ${LIMIT} 筆` : ''}</div>` : '';
+  const note = match ? `<div class="search-note">找到 ${txs.length} 筆（全部期間）・支出合計 ${rm(txs.filter(t => t.type === '支出').reduce((a, t) => a + t.jpy, 0))}${txs.length > LIMIT ? `，顯示最近 ${LIMIT} 筆` : ''}</div>` : '';
   $('#l-list').innerHTML = note + Object.keys(groups).sort().reverse().map(d => {
     const day = new Date(d + 'T12:00:00');
     const out = groups[d].filter(t => t.type === '支出' && isDaily(t)).reduce((s, t) => s + t.jpy, 0);
-    return `<div class="tx-group" data-day="${d}"><div class="tx-day"><span>${match ? d.slice(0, 4) + '/' : ''}${Number(d.slice(5, 7))}/${Number(d.slice(8))}（${'日一二三四五六'[day.getDay()]}）</span><span class="num">${out ? '支出 ' + yen(out) : ''}</span></div>${groups[d].map(txRow).join('')}</div>`;
+    return `<div class="tx-group" data-day="${d}"><div class="tx-day"><span>${match ? d.slice(0, 4) + '/' : ''}${Number(d.slice(5, 7))}/${Number(d.slice(8))}（${'日一二三四五六'[day.getDay()]}）</span><span class="num">${out ? '支出 ' + rm(out) : ''}</span></div>${groups[d].map(txRow).join('')}</div>`;
   }).join('');
   renderCal(match ? null : ym);
   if (match) $$('#l-list .tx .mid').forEach(m => { const b = $('b', m), sm = $('small', m); if (b) b.innerHTML = hlText(b.textContent, q); if (sm && !sm.querySelector('.badge')) sm.innerHTML = hlText(sm.textContent, q); });
@@ -808,7 +854,7 @@ function renderCal(ym) {
   if (!on) return;
   const r = cycleRange(ym), now = today();
   const spend = {}, has = {};
-  S.txs.forEach(t => {
+  RT().forEach(t => {
     if (t.date < r.from || t.date > r.to) return;
     if (S.listAcc && t.account !== S.listAcc && t.toAccount !== S.listAcc) return;
     has[t.date] = 1;
@@ -913,7 +959,7 @@ function barChart(el, opt) {
   }
   el.innerHTML = `<svg viewBox="0 0 ${f.W} ${H}" height="${H}">${f.g}${hits}${bars}${labels}<line x1="${f.padL}" x2="${f.W}" y1="${f.y(0)}" y2="${f.y(0)}" stroke="${cssv('--line-2')}"/></svg>`;
   attachTip(el, n, x => Math.floor((x - f.padL) / gw), i => {
-    const rows = opt.series.map(s => `<div><i style="background:${s.color}"></i>${s.name}　<b>${yen(s.values[i] || 0)}</b></div>`).join('');
+    const rows = opt.series.map(s => `<div><i style="background:${s.color}"></i>${s.name}　<b>${rm(s.values[i] || 0)}</b></div>`).join('');
     return `<div style="opacity:.7">${opt.full ? opt.full[i] : opt.labels[i]}</div>${rows}${opt.footer ? opt.footer(i) : ''}`;
   }, i => $$('[data-hl]', el).forEach(r => r.classList.toggle('hidden', Number(r.dataset.hl) !== i)));
 }
@@ -967,7 +1013,7 @@ function renderAna() {
   const months = []; for (let i = 11; i >= 0; i--) months.push(addMonths(ym, -i));
   const ms = months.map(monthStats);
   const am = accMap();
-  const pay = months.map(m => { const r = { card: 0, cash: 0, other: 0 }; S.txs.forEach(t => {
+  const pay = months.map(m => { const r = { card: 0, cash: 0, other: 0 }; RT().forEach(t => {
     if (t.type !== '支出' || !isDaily(t) || !inCycle(t, m)) return;
     const ty = am[t.account] ? am[t.account].type : '';
     if (ty === '信用卡') r.card += t.jpy; else if (ty === '現金') r.cash += t.jpy; else r.other += t.jpy;
@@ -976,7 +1022,7 @@ function renderAna() {
   barChart($('#ch-month'), {
     labels: months.map(m => Number(m.slice(5)) + '月'), full: months.map(monthLabel),
     series: [{ name: '收入', color: C.inc, values: ms.map(s => s.income) }, { name: '支出', color: C.exp, values: ms.map(s => s.expense) }],
-    footer: i => `<div style="margin-top:3px;border-top:1px solid rgba(127,127,127,.4);padding-top:3px">結餘　<b>${yen(ms[i].net)}</b></div>`,
+    footer: i => `<div style="margin-top:3px;border-top:1px solid rgba(127,127,127,.4);padding-top:3px">結餘　<b>${rm(ms[i].net)}</b></div>`,
   });
 
   // 累積支出
@@ -992,7 +1038,7 @@ function renderAna() {
   // 支付方式
   const p = pay[11], pt = p.card + p.cash + p.other;
   $('#a-pay').innerHTML = pt ? `<div class="stack-bar">${[[p.card, C.inc], [p.cash, C.exp], [p.other, C.vio]].filter(x => x[0] > 0).map(x => `<div style="width:${x[0] / pt * 100}%;background:${x[1]}"></div>`).join('')}</div>
-    ${[['信用卡', p.card, C.inc, 'card'], ['現金', p.cash, C.exp, 'cash'], ['電子錢包・銀行', p.other, C.vio, 'other']].map(x => `<div class="stat-row ${x[1] ? 'drill' : ''}" ${x[1] ? `data-dg="${x[3]}"` : ''}><span><span class="sw" style="background:${x[2]}"></span>${x[0]}</span><span class="num"><b>${yen(x[1])}</b> <span class="faint">${Math.round(x[1] / pt * 100)}%</span>${x[1] ? ' <span class="chev">›</span>' : ''}</span></div>`).join('')}`
+    ${[['信用卡', p.card, C.inc, 'card'], ['現金', p.cash, C.exp, 'cash'], ['電子錢包・銀行', p.other, C.vio, 'other']].map(x => `<div class="stat-row ${x[1] ? 'drill' : ''}" ${x[1] ? `data-dg="${x[3]}"` : ''}><span><span class="sw" style="background:${x[2]}"></span>${x[0]}</span><span class="num"><b>${rm(x[1])}</b> <span class="faint">${Math.round(x[1] / pt * 100)}%</span>${x[1] ? ' <span class="chev">›</span>' : ''}</span></div>`).join('')}`
     : '<div class="empty" style="padding:12px">本月尚無支出</div>';
   barChart($('#ch-pay'), { labels: months.map(m => Number(m.slice(5)) + '月'), full: months.map(monthLabel), stacked: true, height: 150, series: [
     { name: '信用卡', color: C.inc, values: pay.map(x => x.card) }, { name: '現金', color: C.exp, values: pay.map(x => x.cash) }, { name: '電子錢包・銀行', color: C.vio, values: pay.map(x => x.other) },
@@ -1000,7 +1046,7 @@ function renderAna() {
 
   // 台幣
   $('#a-twdCard').classList.toggle('hidden', !cur.twd);
-  if (cur.twd) $('#a-twd').innerHTML = `<div class="stat-row"><span>台幣消費</span><b class="num">${money(cur.twd, 'TWD')}</b></div><div class="stat-row"><span>換算日圓</span><b class="num">${yen(cur.twdJpy)}</b></div><div class="stat-row"><span>佔本月支出</span><b class="num">${Math.round(cur.twdJpy / cur.expense * 100)}%</b></div>`;
+  if (cur.twd) $('#a-twd').innerHTML = `<div class="stat-row"><span>台幣消費</span><b class="num">${money(cur.twd, 'TWD')}</b></div><div class="stat-row"><span>換算日圓</span><b class="num">${rm(cur.twdJpy)}</b></div><div class="stat-row"><span>佔本月支出</span><b class="num">${Math.round(cur.twdJpy / cur.expense * 100)}%</b></div>`;
 
   // 分類
   const prev = ms[10];
@@ -1017,19 +1063,19 @@ function renderAna() {
   });
   const fsum = list.reduce((a, x) => a + x[1], 0);
   $('#a-catSum').classList.toggle('hidden', !fsel.length);
-  if (fsel.length) $('#a-catSum').innerHTML = `已選 ${fsel.length} 個分類：<b class="num">${yen(fsum)}</b>・佔本月支出 ${cur.expense ? Math.round(fsum / cur.expense * 100) : 0}%${prev.byCat ? `・上月 ${yen(fsel.reduce((a, k) => a + (prev.byCat[k] || 0), 0))}` : ''}`;
+  if (fsel.length) $('#a-catSum').innerHTML = `已選 ${fsel.length} 個分類：<b class="num">${rm(fsum)}</b>・佔本月支出 ${cur.expense ? Math.round(fsum / cur.expense * 100) : 0}%${prev.byCat ? `・上月 ${rm(fsel.reduce((a, k) => a + (prev.byCat[k] || 0), 0))}` : ''}`;
   const mx = Math.max(1, ...list.map(x => x[1]));
   $('#a-cats').innerHTML = list.length ? list.map(([k, v]) => {
     const c = catInfo('支出', k); const ch = pctChip(v, prev.byCat[k]);
     return `<div class="cbar drill" data-dc="${esc(k)}"><div class="ico" style="background:${hashTint(k)}">${c.icon}</div>
       <div><div class="nm"><span>${esc(k)}</span><small>${Math.round(v / cur.expense * 100)}%</small></div><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div></div></div>
-      <div class="v num">${yen(v)}${ch ? `<small class="${ch[0] === '▲' ? 'exp' : 'inc'}">${ch}</small>` : ''}</div><span class="chev">›</span></div>`;
+      <div class="v num">${rm(v)}${ch ? `<small class="${ch[0] === '▲' ? 'exp' : 'inc'}">${ch}</small>` : ''}</div><span class="chev">›</span></div>`;
   }).join('') : `<div class="empty" style="padding:12px">${fsel.length ? '選取的分類本月沒有支出' : '本月尚無支出'}</div>`;
   $$('#a-pay [data-dg]').forEach(x => x.onclick = () => openDrill({ ym, group: x.dataset.dg }));
   $$('#a-cats [data-dc]').forEach(x => x.onclick = () => openDrill({ ym, cat: x.dataset.dc }));
 
   const stores = Object.entries(cur.byStore).sort((a, b) => b[1].total - a[1].total).slice(0, 6);
-  $('#a-stores').innerHTML = stores.length ? stores.map(([k, v]) => `<div class="stat-row drill" data-ds="${esc(k)}"><span>${esc(k)} <span class="faint">${v.n} 次</span></span><b class="num">${yen(v.total)}</b></div>`).join('')
+  $('#a-stores').innerHTML = stores.length ? stores.map(([k, v]) => `<div class="stat-row drill" data-ds="${esc(k)}"><span>${esc(k)} <span class="faint">${v.n} 次</span></span><b class="num">${rm(v.total)}</b></div>`).join('')
     : '<div class="empty" style="padding:12px">還沒有店家紀錄</div>';
   $$('#a-stores [data-ds]').forEach(x => x.onclick = () => openDrill({ ym, store: x.dataset.ds }));
 }
@@ -1208,7 +1254,9 @@ function fillSubList() {
   $('#e-subSel').innerHTML = subOptions(E.type, E.category, $('#e-sub').value.trim());
 }
 function fillAccSelects() {
-  const opts = visibleAccounts().map(a => `<option value="${esc(a.name)}">${esc(a.name)}${a.currency === 'TWD' ? '（台幣）' : ''}</option>`).join('');
+  // 目前這區的帳戶排前面
+  const A = visibleAccounts().slice().sort((x, y) => (accRegion(x) === REG() ? 0 : 1) - (accRegion(y) === REG() ? 0 : 1));
+  const opts = A.map(a => `<option value="${esc(a.name)}">${esc(a.name)}${a.currency === 'TWD' ? '（台幣）' : ''}</option>`).join('');
   $('#e-acc').innerHTML = opts; $('#e-to').innerHTML = opts;
 }
 function firstAcc(type, currency) {
@@ -1453,6 +1501,13 @@ function openEntry(o) {
   resetEntry(); fillAccSelects();
   setCurrency('JPY');
   setType(o.type || '支出');
+  if (!o.tx && !o.receipt && REG() === 'tw') {
+    // 台灣區：預設台幣、台灣的現金或銀行帳戶
+    const tw = visibleAccounts().filter(a => accRegion(a) === 'tw' && a.type !== '貸款');
+    const a = tw.find(x => x.type === '現金') || tw.find(x => x.type === '銀行') || tw[0];
+    if (a) { $('#e-acc').value = a.name; onAccChange(); }
+    setCurrency('TWD');
+  }
   if (o.category) { E.category = o.category; renderCats(); if (E.type === '振替') applyPreset(); }
   if (o.tx) {
     const t = o.tx;
@@ -2326,7 +2381,7 @@ function instLabel(t) {
 const wantsTwd = a => !!a && a.currency === 'JPY' && (a.showTwd === '1' || (a.showTwd !== '0' && /richart/i.test(a.name)));
 const needsTwd = t => { if (t.currency !== 'JPY' || Number(t.twd) > 0) return false; const am = accMap(); return wantsTwd(am[t.account]) || (t.type === '振替' && wantsTwd(am[t.toAccount])); };
 /** 台灣的卡：可以切換用台幣顯示（帳戶設定同步；舊版後端沒有這欄時存在這台裝置） */
-const dispCur = a => !a ? 'JPY' : a.currency === 'JPY' && wantsTwd(a) && (a.dispCur || (S.prefs.accCur || {})[a.name]) === 'TWD' ? 'TWD' : a.currency;
+const dispCur = a => !a ? 'JPY' : a.currency === 'JPY' && wantsTwd(a) && (REG() === 'tw' || (a.dispCur || (S.prefs.accCur || {})[a.name]) === 'TWD') ? 'TWD' : a.currency;
 const showsTwd = a => !!a && a.currency === 'JPY' && dispCur(a) === 'TWD';
 /** 這筆交易當天的匯率（1 台幣 = ? 日圓）：記帳時的匯率 → 台幣換算欄 → 當天匯率快取 → 最新匯率 */
 function txRate(t) {
@@ -2375,7 +2430,7 @@ async function fillTwdAll() {
 // ---------- 分析細項（點擊後往下看）----------
 const PAY_GROUPS = { card: '信用卡', cash: '現金', other: '電子錢包・銀行' };
 function payGroupOf(type) { return type === '信用卡' ? 'card' : type === '現金' ? 'cash' : 'other'; }
-function drillBase(ym) { return S.txs.filter(t => t.type === '支出' && isDaily(t) && inCycle(t, ym)); }
+function drillBase(ym) { return RT().filter(t => t.type === '支出' && isDaily(t) && inCycle(t, ym)); }
 function openDrill(level) { S.drill = [level]; renderDrill(); openSheet('drill'); }
 function drillPush(level) { S.drill.push(level); renderDrill(); $('#drill-body').scrollTop = 0; }
 function drillBack() { if (S.drill && S.drill.length > 1) { S.drill.pop(); renderDrill(); } else closeSheet('drill'); }
@@ -2388,7 +2443,7 @@ function drillTxHtml(list) {
   const groups = {}; list.forEach(t => (groups[t.date] = groups[t.date] || []).push(t));
   return Object.keys(groups).sort().reverse().map(d => {
     const sum = groups[d].reduce((s, t) => s + t.jpy, 0);
-    return `<div class="tx-group"><div class="tx-day"><span>${fmtMD(d)}（${'日一二三四五六'[new Date(d + 'T12:00:00').getDay()]}）</span><span class="num">${yen(sum)}</span></div>${groups[d].map(txRow).join('')}</div>`;
+    return `<div class="tx-group"><div class="tx-day"><span>${fmtMD(d)}（${'日一二三四五六'[new Date(d + 'T12:00:00').getDay()]}）</span><span class="num">${rm(sum)}</span></div>${groups[d].map(txRow).join('')}</div>`;
   }).join('') || `<div class="card empty"><span class="em">${icon('inbox')}</span>沒有紀錄</div>`;
 }
 function renderDrill() {
@@ -2405,10 +2460,10 @@ function renderDrill() {
   const title = L.acc || (L.sub != null ? (L.sub || '未分細項') : '') || L.store || L.cat || PAY_GROUPS[L.group] || '';
   $('#sh-drill h2').textContent = title;
   const crumbs = [cycleLabelHtml(L.ym)].concat(S.drill.slice(0, -1).map(x => esc(x.acc || (x.sub != null ? x.sub || '未分細項' : '') || x.store || x.cat || PAY_GROUPS[x.group]))).join(' › ');
-  const head = `<div class="dr-head"><small>${crumbs}</small><b class="num">${yen(total)}</b><small>${txs.length} 筆</small></div>`;
+  const head = `<div class="dr-head"><small>${crumbs}</small><b class="num">${rm(total)}</b><small>${txs.length} 筆</small></div>`;
   let body = '';
   const agg = (keyFn) => { const m = {}; txs.forEach(t => { const k = keyFn(t); const o = m[k] || (m[k] = { v: 0, n: 0 }); o.v += t.jpy; o.n++; }); return Object.entries(m).sort((a, b) => b[1].v - a[1].v); };
-  const all = `<div class="form-group">${drRow('data-dall="1"', icon('receipt'), 'var(--surface-2)', '查看全部明細', txs.length + ' 筆', yen(total))}</div>`;
+  const all = `<div class="form-group">${drRow('data-dall="1"', icon('receipt'), 'var(--surface-2)', '查看全部明細', txs.length + ' 筆', rm(total))}</div>`;
   if (L.all || L.sub != null || L.store) {
     body = drillTxHtml(txs);
   } else if (L.group && !L.acc) {
@@ -2419,23 +2474,23 @@ function renderDrill() {
       const a = am[k] || {};
       let sub = `${o.n} 筆・${Math.round(o.v / total * 100)}%`;
       if (a.type === '信用卡' && closeDayOf(a)) { const u = cardUsage(a, cardKey(a, today())); sub += `・本期帳單 ${money(u.used, dispCur(a))}`; }
-      return drRow(`data-dacc="${esc(k)}"`, typeIcon(a.type), hashTint(k), k, sub, yen(o.v), '', o.v / mx * 100);
+      return drRow(`data-dacc="${esc(k)}"`, typeIcon(a.type), hashTint(k), k, sub, rm(o.v), '', o.v / mx * 100);
     }).join('')}</div>` + all;
   } else if (L.cat && !L.acc) {
     // 第二層：分類底下的細項
     const rows = agg(t => t.sub || '');
     const mx = Math.max(1, ...rows.map(r => r[1].v));
     body = `<div class="set-h">細項</div><div class="form-group">${rows.map(([k, o]) =>
-      drRow(`data-dsub="${esc(k)}"`, catInfo('支出', L.cat).icon, hashTint(L.cat + k), k || '未分細項', `${o.n} 筆・${Math.round(o.v / total * 100)}%`, yen(o.v), '', o.v / mx * 100)).join('')}</div>`;
+      drRow(`data-dsub="${esc(k)}"`, catInfo('支出', L.cat).icon, hashTint(L.cat + k), k || '未分細項', `${o.n} 筆・${Math.round(o.v / total * 100)}%`, rm(o.v), '', o.v / mx * 100)).join('')}</div>`;
     const st = agg(t => t.store || '').filter(r => r[0]).slice(0, 5);
-    if (st.length) body += `<div class="set-h">常去店家</div><div class="form-group">${st.map(([k, o]) => drRow(`data-dstore="${esc(k)}"`, icon('store'), 'var(--surface-2)', k, o.n + ' 次', yen(o.v))).join('')}</div>`;
+    if (st.length) body += `<div class="set-h">常去店家</div><div class="form-group">${st.map(([k, o]) => drRow(`data-dstore="${esc(k)}"`, icon('store'), 'var(--surface-2)', k, o.n + ' 次', rm(o.v))).join('')}</div>`;
     body += all;
   } else if (L.acc) {
     // 第三層：某帳戶底下依分類
     const rows = agg(t => t.category || '其他');
     const mx = Math.max(1, ...rows.map(r => r[1].v));
     body = `<div class="set-h">依分類</div><div class="form-group">${rows.map(([k, o]) =>
-      drRow(`data-dcat="${esc(k)}"`, catInfo('支出', k).icon, hashTint(k), k, `${o.n} 筆・${Math.round(o.v / total * 100)}%`, yen(o.v), '', o.v / mx * 100)).join('')}</div>`;
+      drRow(`data-dcat="${esc(k)}"`, catInfo('支出', k).icon, hashTint(k), k, `${o.n} 筆・${Math.round(o.v / total * 100)}%`, rm(o.v), '', o.v / mx * 100)).join('')}</div>`;
     body += `<div class="set-h">明細</div>${drillTxHtml(txs)}`;
   } else {
     body = drillTxHtml(txs);
@@ -2862,6 +2917,8 @@ async function onStatementFile(f) {
     }
     busy(false);
     if (!rows || !rows.length) return toast('讀不到任何交易', 4000);
+    // 本機解析的 CSV 不知道幣別：在台灣區就當台幣明細
+    if (!info.currency || (isCsv && !info.accountName && REG() === 'tw')) info.currency = REG() === 'tw' ? 'TWD' : (info.currency || 'JPY');
     openReconcile(rows, info);
   } catch (e) { busy(false); showAIError(e.message); }
 }
@@ -2873,7 +2930,15 @@ function simi(a, b) {
 }
 const dayDiff = (a, b) => Math.abs((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
 /** 比對：同帳戶、金額相同、日期差 3 天內 → 已記錄；日期相近且店名相似但金額不同 → 金額不同；其餘 → 漏記 */
-function reconcile(rows, acc) {
+/** 明細這一列要跟紀錄的哪個金額比：台幣明細上的日本消費（有日幣原始金額）比日幣；台幣消費比台幣；沒有外幣資訊的日幣紀錄比已換算的台幣 */
+function recVal(t, r, cur) {
+  if (cur !== 'TWD') return { v: t.jpy || t.original, target: r.amount };
+  if (r.foreignAmount > 0 && (r.foreignCurrency || 'JPY') === 'JPY') return { v: t.currency === 'JPY' ? t.jpy : null, target: r.foreignAmount };
+  if (t.currency === 'TWD') return { v: t.original, target: r.amount };
+  return { v: Number(t.twd) > 0 ? Number(t.twd) : null, est: t.jpy / txRate(t), target: r.amount };
+}
+function reconcile(rows, acc, cur) {
+  cur = cur || 'JPY';
   const used = new Set();
   const cand = dir => S.txs.filter(t => dir === 'out'
     ? (t.account === acc && (t.type === '支出' || t.type === '振替'))
@@ -2885,7 +2950,8 @@ function reconcile(rows, acc) {
   rows.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
     let best = null;
     C[r.direction].forEach(t => {
-      if (used.has(t.id) || Math.abs((t.jpy || t.original) - r.amount) >= 1) return;
+      const c = recVal(t, r, cur);
+      if (used.has(t.id) || c.v == null || Math.abs(c.v - c.target) >= 1) return;
       const dd = dayDiff(t.date, r.date); if (dd > 3) return;
       const sc = dd - simi(r.desc, txt(t));
       if (!best || sc < best[0]) best = [sc, t];
@@ -2897,8 +2963,8 @@ function reconcile(rows, acc) {
     C[r.direction].forEach(t => {
       if (used.has(t.id)) return;
       const dd = dayDiff(t.date, r.date); if (dd > 3) return;
-      const sm = simi(r.desc, txt(t)), amt = t.jpy || t.original;
-      const close = Math.abs(amt - r.amount) / Math.max(r.amount, 1) < 0.06; // 外幣匯率差
+      const sm = simi(r.desc, txt(t)), c = recVal(t, r, cur), amt = c.v != null ? c.v : (c.est || 0);
+      const close = Math.abs(amt - c.target) / Math.max(c.target, 1) < 0.06; // 外幣匯率差
       if (sm < 0.5 && !close) return;
       const sc = dd - sm * 2;
       if (!best || sc < best[0]) best = [sc, t];
@@ -2920,13 +2986,15 @@ function defaultAct(r, mode) {
   if (mode === 'view') return 'skip';
   if (mode === 'all') return 'add';
   if (r.status === 'match') return 'skip';
+  // 台幣明細上的日本消費：補上實際扣的台幣（不會改日幣金額）
+  if (r.status === 'near' && S.rec && S.rec.info.currency === 'TWD' && r.match && r.match.currency === 'JPY') return 'fix';
   if (r.status === 'near') return mode === 'fix' ? 'fix' : 'keep';
   return 'add';
 }
 function openReconcile(rows, info) {
-  const cards = visibleAccounts().filter(a => a.type === '信用卡' || a.type === '銀行');
+  const cards = visibleAccounts().filter(a => (a.type === '信用卡' || a.type === '銀行') && (info.currency !== 'TWD' || accRegion(a) === 'tw'));
   // 沒指定帳戶時，自動選「對得上最多筆」的卡片（CSV 通常不寫卡片名稱）
-  const score = name => { const tmp = rows.map(r => Object.assign({}, r)); reconcile(tmp, name); return tmp.filter(r => r.status === 'match').length * 2 + tmp.filter(r => r.status === 'near').length; };
+  const score = name => { const tmp = rows.map(r => Object.assign({}, r)); reconcile(tmp, name, info.currency); return tmp.filter(r => r.status === 'match').length * 2 + tmp.filter(r => r.status === 'near').length; };
   let pick = S.recTarget && accMap()[S.recTarget] ? S.recTarget : info.suggestedAccount && accMap()[info.suggestedAccount] ? info.suggestedAccount : null;
   if (!pick) {
     const ranked = cards.map(a => [a.name, score(a.name)]).sort((x, y) => y[1] - x[1]);
@@ -2939,7 +3007,8 @@ function openReconcile(rows, info) {
 }
 function renderReconcile() {
   const R = S.rec, rows = R.rows;
-  const res = reconcile(rows, R.acc);
+  const CUR = R.info.currency === 'TWD' ? 'TWD' : 'JPY', RM = v => money(v, CUR);
+  const res = reconcile(rows, R.acc, CUR);
   rows.forEach(r => { if (!r._touched) r.act = defaultAct(r, R.mode); });
   const cnt = st => rows.filter(r => r.status === st).length;
   const sum = rows.reduce((a, r) => a + (r.direction === 'out' ? r.amount : -r.amount), 0);
@@ -2948,8 +3017,8 @@ function renderReconcile() {
   const rowHtml = (r, i) => {
     const m = r.match, acts = r.status === 'near' ? ['fix', 'keep', 'add', 'skip'] : r.status === 'match' ? ['skip', 'add'] : ['add', 'skip'];
     return `<div class="rec-row ${r.status}">
-      <div class="rr-top"><span class="rr-st">${ST[r.status][0]}</span><div class="mid"><b>${esc(r.desc || '（無內容）')}</b><small>${fmtMD(r.date)}${r.direction === 'in' ? '・退款／入帳' : ''}${m ? `・紀錄：${fmtMD(m.date)} ${esc(m.store || m.sub || m.category)} ${yen(m.jpy || m.original)}` : ''}</small></div>
-        <b class="num ${r.direction === 'in' ? 'inc' : ''}">${r.direction === 'in' ? '+' : ''}${yen(r.amount)}</b></div>
+      <div class="rr-top"><span class="rr-st">${ST[r.status][0]}</span><div class="mid"><b>${esc(r.desc || '（無內容）')}</b><small>${fmtMD(r.date)}${r.direction === 'in' ? '・退款／入帳' : ''}${r.foreignAmount ? `・${money(r.foreignAmount, r.foreignCurrency || 'JPY')}` : ''}${m ? `・紀錄：${fmtMD(m.date)} ${esc(m.store || m.sub || m.category)} ${money(m.original, m.currency)}${m.currency === 'JPY' && CUR === 'TWD' ? '（日本消費，不會重複記）' : ''}` : ''}</small></div>
+        <b class="num ${r.direction === 'in' ? 'inc' : ''}">${r.direction === 'in' ? '+' : ''}${RM(r.amount)}</b></div>
       <div class="rr-bot">${R.mode === 'view' ? `<span class="faint">${ST[r.status][1]}</span>` : `<select data-ra="${i}">${acts.map(a => `<option value="${a}" ${a === r.act ? 'selected' : ''}>${REC_ACT[a]}</option>`).join('')}</select>`}
         ${R.mode !== 'view' && r.act === 'add' ? `<select data-rc="${i}">${cats(r.direction === 'in' ? '收入' : '支出').map(c => `<option ${c.name === (r.category || (r.direction === 'in' ? '退款' : '')) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</div></div>`;
   };
@@ -2958,10 +3027,11 @@ function renderReconcile() {
   $('#acc-edit').classList.add('hidden');
   openSheet('acc', '刷卡明細比對', `
     <div class="form-group" style="margin-top:6px"><div class="frow"><label>比對帳戶</label><select id="rc-acc">${accOpt}</select></div></div>
-    <div class="card"><div class="faint" style="font-size:12.5px">${fmtMD(res.from)} – ${fmtMD(res.to)}・明細 ${rows.length} 筆・合計 ${yen(sum)}</div>
+    <div class="card"><div class="faint" style="font-size:12.5px">${fmtMD(res.from)} – ${fmtMD(res.to)}・明細 ${rows.length} 筆・合計 ${RM(sum)}${CUR === 'TWD' ? '・台幣明細' : ''}</div>
       <div class="sum3" style="margin-top:10px"><div><small>已記錄</small><b class="num">${cnt('match')}</b></div><div><small>漏記</small><b class="num exp">${cnt('missing')}</b></div><div><small>金額不同</small><b class="num">${cnt('near')}</b></div></div></div>
     <div class="set-h">處置方式</div>
     <div class="form-group">${REC_MODES.map(([k, t, d]) => `<label class="chk"><input type="radio" name="rc-mode" value="${k}" ${k === R.mode ? 'checked' : ''}><div class="mid"><b>${t}</b><small>${d}</small></div></label>`).join('')}</div>
+    ${CUR === 'TWD' ? `<div class="hint" style="margin:0 6px 10px">在日本刷台灣卡（例如 Richart）已經在日本那邊記過的，會自動對上不重複新增，並補上實際扣的台幣。</div>` : ''}
     ${sec('missing', '漏記：明細有、紀錄沒有')}${sec('near', '金額不同')}${sec('match', '已記錄')}
     ${res.extras.length ? `<div class="set-h">紀錄有、明細沒有（${res.extras.length}）</div><div class="hint" style="margin:-4px 6px 8px">可能還沒請款、記錯卡片，或是現金付款。點開可以修改。</div><div class="tx-group">${res.extras.map(txRow).join('')}</div>` : ''}
     <div class="rec-foot"><button class="btn" id="rc-go" ${R.mode === 'view' || !(nAdd + nFix) ? 'disabled' : ''}>${icon('check')}${R.mode === 'view' ? '只檢視，不寫入' : !(nAdd + nFix) ? '全部都已記錄，不需處理' : `執行：新增 ${nAdd} 筆${nFix ? `・更新 ${nFix} 筆` : ''}`}</button></div>`);
@@ -2974,8 +3044,13 @@ function renderReconcile() {
   $('#rc-go').onclick = runReconcile;
 }
 async function runReconcile() {
-  const R = S.rec, rows = R.rows, acc = R.acc;
+  const R = S.rec, rows = R.rows, acc = R.acc, CUR = R.info.currency === 'TWD' ? 'TWD' : 'JPY';
   const todo = rows.filter(r => r.act === 'add' || (r.act === 'fix' && r.match));
+  // 台幣明細：已對上的日本消費，順便補上實際扣的台幣
+  if (CUR === 'TWD') for (const r of rows) {
+    const t = r.match;
+    if (r.status === 'match' && t && t.currency === 'JPY' && Math.round(Number(t.twd) || 0) !== Math.round(r.amount)) await localSaveTx(Object.assign({}, t, { twd: Math.round(r.amount) }), true);
+  }
   if (!todo.length) return;
   if (!confirm(`對「${acc}」新增 ${rows.filter(r => r.act === 'add').length} 筆、更新 ${rows.filter(r => r.act === 'fix').length} 筆？`)) return;
   busy(true, '寫入中…', `0 / ${todo.length}`);
@@ -2986,13 +3061,20 @@ async function runReconcile() {
       const id = 'ST' + hashStr(acc + '|' + k + '|' + seen[k]);
       if (S.txs.some(x => x.id === id)) { skipped++; continue; }
       const isIn = r.direction === 'in';
-      await localSaveTx({ id, date: r.date, type: isIn ? '收入' : '支出', currency: 'JPY', original: r.amount, jpy: r.amount, rate: 1, createdAt: Date.now() + n,
-        category: r.category || (isIn ? '退款' : '其他'), account: acc, toAccount: '', store: r.desc, note: '刷卡明細補登', source: '刷卡明細', items: [], sub: '', trip: '', excl: '' }, false);
+      let money0 = { currency: 'JPY', original: r.amount, jpy: r.amount, rate: 1 };
+      if (CUR === 'TWD') {
+        if (r.foreignAmount > 0 && (r.foreignCurrency || 'JPY') === 'JPY') money0 = { currency: 'JPY', original: r.foreignAmount, jpy: r.foreignAmount, rate: 1, twd: Math.round(r.amount) };
+        else { const rt = (S.rates[r.date] && S.rates[r.date].rate) || latestRate(); money0 = { currency: 'TWD', original: r.amount, jpy: Math.round(r.amount * rt), rate: rt }; }
+      }
+      await localSaveTx(Object.assign({ id, date: r.date, type: isIn ? '收入' : '支出' }, money0, { createdAt: Date.now() + n,
+        category: r.category || (isIn ? '退款' : '其他'), account: acc, toAccount: '', store: r.desc, note: '刷卡明細補登', source: '刷卡明細', items: [], sub: '', trip: '', excl: '' }), false);
       n++;
     } else if (r.act === 'fix' && r.match) {
       const t = r.match;
-      const upd = t.currency === 'JPY' ? { original: r.amount, jpy: r.amount } : { jpy: r.amount, rate: Math.round(r.amount / t.original * 10000) / 10000, rateEstimated: false };
-      await localSaveTx(Object.assign({}, t, upd, { note: [t.note, '依刷卡明細修正金額'].filter(Boolean).join('｜') }), true);
+      const upd = CUR === 'TWD'
+        ? (t.currency === 'JPY' ? { twd: Math.round(r.amount) } : { original: r.amount, jpy: Math.round(r.amount * (t.rate || latestRate())) })
+        : t.currency === 'JPY' ? { original: r.amount, jpy: r.amount } : { jpy: r.amount, rate: Math.round(r.amount / t.original * 10000) / 10000, rateEstimated: false };
+      await localSaveTx(Object.assign({}, t, upd, { note: CUR === 'TWD' && t.currency === 'JPY' ? t.note : [t.note, '依刷卡明細修正金額'].filter(Boolean).join('｜') }), true);
       n++;
     }
     $('#busySub').textContent = `${n} / ${todo.length}`;
@@ -3593,7 +3675,9 @@ function editAccountPane(name) {
       <div class="frow"><label>標籤</label><select id="ae-type">${typeOptions(a.type)}</select></div>
       <div class="frow"><label>幣別</label><select id="ae-cur" ${n ? 'disabled' : ''}><option value="JPY" ${a.currency !== 'TWD' ? 'selected' : ''}>日圓 JPY</option><option value="TWD" ${a.currency === 'TWD' ? 'selected' : ''}>台幣 TWD</option></select></div>
       <div class="frow"><label>目前餘額</label><input id="ae-bal" inputmode="decimal" value="${Math.round(bal.balance * 100) / 100}"></div>
+      <div class="frow"><label>地區</label><select id="ae-reg"><option value="">自動（${accRegion(Object.assign({}, a, { name: '\u0000' })) === 'tw' ? '台灣' : '日本'}）</option><option value="jp" ${(S.prefs.accRegion || {})[a.name] === 'jp' ? 'selected' : ''}>日本</option><option value="tw" ${(S.prefs.accRegion || {})[a.name] === 'tw' ? 'selected' : ''}>台灣</option></select></div>
     </div>
+    <div id="ae-loanBox" class="${a.type === '貸款' ? '' : 'hidden'}">${loanFormHtml(a.name, bal.balance)}</div>
     <div id="ae-cardBox" class="${a.type === '信用卡' ? '' : 'hidden'}">
       <div class="set-h">信用卡</div>
       <div class="form-group">
@@ -3622,7 +3706,9 @@ function editAccountPane(name) {
   $('#ae-type').onchange = async e => {
     if (e.target.value === '__new') { const t = await addTag(); $('#ae-type').innerHTML = typeOptions(t || a.type); }
     $('#ae-cardBox').classList.toggle('hidden', $('#ae-type').value !== '信用卡');
+    $('#ae-loanBox').classList.toggle('hidden', $('#ae-type').value !== '貸款');
   };
+  bindLoanForm();
   $('#ae-cur').onchange = () => $('#ae-twdBox').classList.toggle('hidden', $('#ae-cur').value !== 'JPY');
   tagBox($('#ae-l4'), last4Of(a), [], v => /^\d{4}$/.test(v) ? v : (toast('請輸入 4 位數字'), null), '例：1234');
   tagBox($('#ae-keys'), splitTags(a.payKeys), builtinKeys(a), v => v.slice(0, 30), '例：楽天ペイ');
@@ -3654,8 +3740,26 @@ async function saveAccountEdit(name) {
   const before = balances().list.find(x => x.name === name).balance;
   if (nn !== name) { await renameLocal(name, nn); await DB.put('ops', { op: 'accountRename', from: name, to: nn }); }
   a.type = type; if (!$('#ae-cur').disabled) a.currency = cur;
-  if (Math.abs(actual - before) > 0.005) a.initial = Math.round(((Number(a.initial) || 0) + actual - before) * 100) / 100;
+  if (Math.abs(actual - before) > 0.005 && type !== '貸款') a.initial = Math.round(((Number(a.initial) || 0) + actual - before) * 100) / 100;
   const limit = parseAmt($('#ae-limit').value);
+  // 地區（同步到其他裝置）
+  const reg = $('#ae-reg').value; S.prefs.accRegion = Object.assign({}, S.prefs.accRegion || {}); delete S.prefs.accRegion[name];
+  if (reg) S.prefs.accRegion[nn] = reg;
+  let loanChanged = false;
+  if (type === '貸款') {
+    const L = readLoanForm(); if (L.error) return toast(L.error);
+    const old = loanOf(name);
+    S.prefs.loans = Object.assign({}, S.prefs.loans || {}); delete S.prefs.loans[name];
+    if (L.principal > 0) {
+      // 剩餘本金有改（或第一次設定）＝以今天為基準重新排還款表，帳戶餘額設成 −剩餘本金
+      const same = old && old.principal === L.principal && old.asOf;
+      L.asOf = same ? old.asOf : today();
+      S.prefs.loans[nn] = L; loanChanged = true;
+      if (!same) { const b2 = balances().list.find(x => x.name === name).balance; a.initial = Math.round(((Number(a.initial) || 0) - L.principal - b2) * 100) / 100; $('#ae-bal').value = -L.principal; }
+    }
+  }
+  await persist('prefs');
+  await DB.put('ops', { op: 'settings', settings: { accRegion: S.prefs.accRegion, loans: S.prefs.loans || {} } });
   if (type === '信用卡') { a.closeDay = Number($('#ae-close').value) || 0; a.limit = limit > 0 ? Math.round(limit) : 0; a.payDay = Number($('#ae-pay').value) || 0; a.payMonth = Number($('#ae-payMon').value) === 2 ? 2 : 1; }
   // 台幣換算：和預設（名稱含 Richart）一樣就不另外記
   const twdWant = a.currency === 'JPY' && $('#ae-twd').checked;
@@ -3671,6 +3775,47 @@ async function saveAccountEdit(name) {
   toast('✓ 已儲存'); renderPage(); renderSync(); sync();
   renderAccMgr(); fillSetNav(); editAccountPane(nn);
   if (wantsTwd(a)) setTimeout(fillTwdAll, 500);
+  if (loanChanged) setTimeout(runLoans, 300);
+}
+/** 貸款設定表單 */
+function loanFormHtml(name, bal) {
+  const L = loanOf(name) || {};
+  const accs = visibleAccounts().filter(a => a.type !== '貸款' && a.type !== '信用卡' && accRegion(a) === 'tw');
+  return `<div class="set-h">貸款</div>
+    <div class="form-group">
+      <div class="frow"><label>剩餘本金</label><input id="ln-p" inputmode="numeric" placeholder="例：3200000" value="${L.principal || (bal < 0 ? Math.round(-bal) : '')}"></div>
+      <div class="frow"><label>剩餘期數</label><input id="ln-n" inputmode="numeric" placeholder="含寬限期，例：240" value="${L.periods || ''}"></div>
+      <div class="frow"><label>年利率 %</label><input id="ln-r" inputmode="decimal" placeholder="例：2.185" value="${L.rate != null ? L.rate : ''}"></div>
+      <div class="frow"><label>寬限期到期日</label><input type="date" id="ln-g" value="${L.graceEnd || ''}"></div>
+      <div class="frow"><label>還款方式</label><select id="ln-m">${Object.entries(LOAN_METHODS).map(([k, v]) => `<option value="${k}" ${k === (L.method || 'equal') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="frow"><label>每月扣款日</label><select id="ln-d">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (Number(L.payDay) || 10) ? 'selected' : ''}>${i + 1} 日</option>`).join('')}</select></div>
+      <div class="frow"><label>扣款帳戶</label><select id="ln-f"><option value="">不自動記帳</option>${accs.map(a => `<option ${a.name === L.payFrom ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
+    </div>
+    <div class="card" id="ln-prev"></div>
+    <div class="sec-note">寬限期內每月只繳利息；寬限期結束後，依剩餘期數攤還本金。選了扣款帳戶，每期扣款日會自動記帳：本金從扣款帳戶轉到貸款（貸款餘額變少），利息記成支出。剩餘本金有修改時，會從今天重新計算。</div>`;
+}
+function readLoanForm() {
+  const p = parseAmt($('#ln-p').value), n = parseInt($('#ln-n').value), r = parseFloat($('#ln-r').value);
+  if (!(p > 0)) return { principal: 0 };
+  if (!(n > 0)) return { error: '請填剩餘期數' };
+  if (!(r >= 0)) return { error: '請填年利率' };
+  return { principal: Math.round(p), periods: n, rate: r, graceEnd: $('#ln-g').value || '', method: $('#ln-m').value, payDay: Number($('#ln-d').value) || 10, payFrom: $('#ln-f').value || '' };
+}
+function bindLoanForm() {
+  if (!$('#ln-p')) return;
+  const upd = () => {
+    const L = readLoanForm(), el = $('#ln-prev');
+    if (!L.principal || L.error) { el.innerHTML = `<div class="hint" style="margin:0">${L.error || '填入剩餘本金、期數、利率後，這裡會算出每月還款。'}</div>`; return; }
+    L.asOf = today();
+    const sc = loanSchedule(L), g = sc.filter(x => x.grace), after = sc.find(x => !x.grace);
+    el.innerHTML = `${g.length ? `<div class="stat-row"><span>寬限期（${g.length} 期）每月只繳利息</span><b class="num">${money(g[0].pay, 'TWD')}</b></div>` : ''}
+      ${after ? `<div class="stat-row"><span>${g.length ? '寬限期後' : ''}每月還款${L.method === 'principal' ? '（第一期，之後遞減）' : ''}</span><b class="num">${money(after.pay, 'TWD')}</b></div>` : ''}
+      <div class="stat-row"><span>預計還清</span><b class="num">${sc.length ? sc[sc.length - 1].date.replace(/-/g, '/') : '—'}</b></div>
+      <div class="stat-row"><span>剩下的利息合計</span><b class="num">${money(sc.reduce((a, x) => a + x.interest, 0), 'TWD')}</b></div>
+      <details><summary class="link" style="cursor:pointer;margin-top:6px">看前 12 期</summary>${sc.slice(0, 12).map(x => `<div class="stat-row" style="font-size:13px"><span>${x.date.slice(2).replace(/-/g, '/')}</span><span class="num">本金 ${money(x.principal, 'TWD')}・利息 ${money(x.interest, 'TWD')}・<b>${money(x.pay, 'TWD')}</b></span></div>`).join('')}</details>`;
+  };
+  ['#ln-p', '#ln-n', '#ln-r', '#ln-g', '#ln-m', '#ln-d'].forEach(k => { $(k).oninput = upd; $(k).onchange = upd; });
+  upd();
 }
 function deleteAccountPane(name) {
   const n = S.txs.filter(t => t.account === name || t.toAccount === name).length;
@@ -3752,7 +3897,8 @@ async function addAccount() {
   S.meta.accounts.push(a); await persist('meta');
   await DB.put('ops', { op: 'account', account: a }); await reload();
   $('#na-name').value = ''; $('#na-init').value = '';
-  toast('✓ 已新增帳戶'); renderPage(); sync(); renderAccMgr(); fillSetNav(); showPane('acc');
+  toast('✓ 已新增帳戶'); renderPage(); sync(); renderAccMgr(); fillSetNav();
+  if (a.type === '貸款') editAccountPane(name); else showPane('acc');
 }
 
 // ---------- 股票資產（RSU、ESPP、台股）----------
@@ -4088,9 +4234,97 @@ function openRsuSched() {
   };
 }
 
+// ---------- 台灣：貸款（剩餘本金、期數、利率、寬限期 → 每月還款）----------
+const LOAN_METHODS = { equal: '本息平均攤還', principal: '本金平均攤還' };
+const loanOf = name => (S.prefs.loans || {})[name] || null;
+/** 從基準日之後的第一個扣款日開始，排出每一期：寬限期內只繳利息；之後依還款方式攤還 */
+function loanSchedule(L) {
+  const out = []; if (!L || !(L.principal > 0) || !(L.periods > 0)) return out;
+  const i = (Number(L.rate) || 0) / 100 / 12, day = Math.min(31, Math.max(1, Number(L.payDay) || 1));
+  const dueIn = ym => closeDate(ym, day);
+  let ym = (L.asOf || today()).slice(0, 7);
+  if (dueIn(ym) <= (L.asOf || today())) ym = addMonths(ym, 1);
+  let P = Number(L.principal), n = Math.round(L.periods), m = null, A = 0, base = 0;
+  for (let k = 0; k < 600 && n > 0 && P > 0.5; k++) {
+    const d = dueIn(ym), interest = Math.round(P * i);
+    let principal = 0;
+    if (!(L.graceEnd && d <= L.graceEnd)) {
+      if (m == null) { m = n; base = P; A = i ? P * i / (1 - Math.pow(1 + i, -m)) : P / m; }
+      principal = L.method === 'principal' ? Math.round(base / m) : Math.round(A) - interest;
+      if (n === 1 || principal > P) principal = Math.round(P);
+    }
+    P -= principal;
+    out.push({ date: d, principal, interest, pay: principal + interest, left: Math.max(0, Math.round(P)), grace: !principal && L.graceEnd && d <= L.graceEnd });
+    n--; ym = addMonths(ym, 1);
+  }
+  return out;
+}
+function loanSummary(name) {
+  const L = loanOf(name); if (!L) return null;
+  const sc = loanSchedule(L), t = today();
+  const next = sc.find(x => x.date > t) || null;
+  const firstAfter = sc.find(x => !x.grace);
+  return { L, sc, next, after: firstAfter ? firstAfter.pay : 0, end: sc.length ? sc[sc.length - 1].date : '', interest: sc.reduce((a, x) => a + x.interest, 0), left: sc.filter(x => x.date > t).length };
+}
+let loanBusy = false;
+/** 扣款日到了就自動記帳：本金＝扣款帳戶轉到貸款（貸款餘額減少），利息＝支出。同一期只會記一次 */
+async function runLoans() {
+  if (loanBusy) return; loanBusy = true;
+  try {
+    const am = accMap(), t = today(), ids = new Set(S.txs.map(x => x.id));
+    const ic = cats('支出').find(c => /利息|貸款|金融/.test(c.name));
+    const tc = cats('振替').find(c => /還款|貸款/.test(c.name)) || cats('振替').find(c => c.name === '帳戶互轉') || cats('振替')[0];
+    let n = 0;
+    for (const [name, L] of Object.entries(S.prefs.loans || {})) {
+      if (!am[name] || !L.payFrom || !am[L.payFrom]) continue;
+      const cur = am[L.payFrom].currency || 'TWD';
+      for (const x of loanSchedule(L)) {
+        if (x.date > t) break;
+        const rate = cur === 'TWD' ? ((S.rates[x.date] && S.rates[x.date].rate) || latestRate()) : 1;
+        const base = { date: x.date, currency: cur, rate, createdAt: Date.now() + n, store: '', items: [], trip: '', excl: '', source: '貸款自動', toAccount: '' };
+        const kP = 'LNP' + hashStr(name + '|' + x.date), kI = 'LNI' + hashStr(name + '|' + x.date);
+        if (x.principal > 0 && !ids.has(kP)) {
+          await localSaveTx(Object.assign({}, base, { id: kP, type: '振替', category: tc ? tc.name : '帳戶互轉', original: x.principal, jpy: Math.round(x.principal * rate), account: L.payFrom, toAccount: name, toAmount: x.principal, note: `${name} 本金`, sub: '' }), false); n++;
+        }
+        if (x.interest > 0 && !ids.has(kI)) {
+          await localSaveTx(Object.assign({}, base, { id: kI, type: '支出', category: ic ? ic.name : '其他', original: x.interest, jpy: Math.round(x.interest * rate), account: L.payFrom, note: `${name} 利息`, sub: '貸款利息' }), false); n++;
+        }
+      }
+    }
+    if (n) { await reload(); renderPage(); renderSync(); sync(); toast(`已自動記下貸款還款 ${n} 筆`, 2500); }
+  } finally { loanBusy = false; }
+}
+/** 首頁（台灣區）：資產負債與貸款 */
+function renderTwHome(b) {
+  const el = $('#h-tw'); if (!el) return;
+  if (REG() !== 'tw') { el.innerHTML = ''; return; }
+  const tw = b.list.filter(a => accRegion(a) === 'tw' && visibleAccounts().some(v => v.name === a.name));
+  const amt = a => Math.round(accRegAmt(a));
+  const dep = tw.filter(a => a.type !== '信用卡' && a.type !== '貸款').reduce((s2, a) => s2 + amt(a), 0);
+  const card = tw.filter(a => a.type === '信用卡').reduce((s2, a) => s2 + Math.min(0, amt(a)), 0);
+  const loans = tw.filter(a => a.type === '貸款');
+  const loanBal = loans.reduce((s2, a) => s2 + Math.min(0, amt(a)), 0);
+  el.innerHTML = `<div class="card tw-sum">
+      <div class="stat-row"><span>存款・現金</span><b class="num">${money(dep, 'TWD')}</b></div>
+      <div class="stat-row"><span>信用卡未繳</span><b class="num ${card < 0 ? 'exp' : ''}">${money(card, 'TWD')}</b></div>
+      ${loans.length ? `<div class="stat-row"><span>貸款餘額</span><b class="num exp">${money(loanBal, 'TWD')}</b></div>` : ''}
+      <div class="stat-row tot"><span>台灣淨值</span><b class="num">${money(dep + card + loanBal, 'TWD')}</b></div>
+    </div>
+    ${loans.map(a => { const s2 = loanSummary(a.name);
+      if (!s2) return `<button class="card loan-card" data-loan="${esc(a.name)}"><div class="lc-h"><b>${esc(a.name)}</b><span class="link">設定還款 ›</span></div><div class="hint" style="margin:4px 0 0">輸入剩餘金額、期數、利率與寬限期，就會自動算每月還款並在扣款日記帳。</div></button>`;
+      const nx = s2.next, L = s2.L;
+      return `<button class="card loan-card" data-loan="${esc(a.name)}">
+        <div class="lc-h"><b>${esc(a.name)}</b><span class="faint">${LOAN_METHODS[L.method] || LOAN_METHODS.equal}・年利率 ${L.rate}%</span></div>
+        <div class="lc-n"><div><small>剩餘本金</small><b class="num">${money(-Math.min(0, amt(a)), 'TWD')}</b></div><div><small>${nx ? fmtMD(nx.date) + ' 扣款' : '已還清'}</small><b class="num">${nx ? money(nx.pay, 'TWD') : '—'}</b></div><div><small>剩餘</small><b class="num">${s2.left} 期</b></div></div>
+        ${nx ? `<div class="hint" style="margin:6px 0 0">本期本金 ${money(nx.principal, 'TWD')}・利息 ${money(nx.interest, 'TWD')}${L.graceEnd && L.graceEnd >= today() ? `・寬限期到 ${L.graceEnd.replace(/-/g, '/')}，之後每月 ${money(s2.after, 'TWD')}` : ''}${!L.payFrom ? '・<span class="exp">還沒設定扣款帳戶，不會自動記帳</span>' : ''}</div>` : ''}
+      </button>`; }).join('')}`;
+  $$('[data-loan]', el).forEach(x => x.onclick = () => openSettings({ edit: x.dataset.loan }));
+}
+
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.4';
+const APP_VER = '4.5';
 const CHANGELOG = [
+  ['4.5', '2026-12-03', ['頂部可以切換「日本／台灣」，兩邊的首頁、明細、分析完全分開，各用日圓／台幣', '台灣區顯示台灣的銀行、信用卡、貸款與淨值', '貸款：輸入剩餘本金、期數、利率、寬限期，自動算每月還款，扣款日自動記帳（本金＋利息）', '台灣卡（Richart 等）在日本刷的算日本支出；匯入台灣卡的 PDF／明細時會自動對上、不重複記，並補上實際扣的台幣', '帳戶可以指定屬於日本或台灣']],
   ['4.4', '2026-11-26', ['右下角按鈕依頁面改變：資產頁＝新增交易、汽車頁＝加油', '股票帳戶移到「設定 → 股票帳戶」', '目前持股、RSU 排程整合到新增交易裡（RSU 卡片也有「＋ 歸屬排程」）', '台股名稱固定用中文，不會被同帳戶的美股影響', '電腦版左側選單在小螢幕可以捲動，設定不會被切掉']],
   ['4.3', '2026-11-26', ['台股（含 0050、0056、00878 等 ETF）改用證交所報價，代號開頭的 0 不會再不見', '可以新增、改名、刪除股票帳戶', '個股可以刪除整檔；每筆持股旁邊有編輯圖示；同一檔重複輸入目前持股會問要不要更新', '電腦版詳情的文字不再貼邊']],
   ['4.2.1', '2026-11-26', ['「輸入目前持股」：直接填每檔現在幾股（平均成本選填），不用補過去的交易', 'RSU 歸屬排程每期股數可以不同（例：28,28,27）']],
@@ -4171,6 +4405,7 @@ function bind() {
   $$('[data-close]').forEach(b => b.onclick = () => closeSheet(b.dataset.close));
   ['entry', 'store', 'detail', 'set', 'acc', 'trip'].forEach(n => $('#scrim-' + n).onclick = () => closeSheet(n));
   $('#btnSettings').onclick = () => openSettings();
+  $$('#regSeg [data-reg]').forEach(b => b.onclick = () => setRegion(b.dataset.reg));
   $('#lnkAccMgr').onclick = () => openSettings(true);
   $('#syncPill').onclick = () => S.conn.url ? sync(true) : openSettings();
   $$('.quick button').forEach(b => b.onclick = () => {
@@ -4353,7 +4588,7 @@ async function boot() {
   await reload();
   S.listMonth = S.anaMonth = cycleKey(today());
   bind();
-  renderSync(); renderPage(); whatsNew();
+  renderSync(); renderPage(); whatsNew(); renderRegion(); setTimeout(runLoans, 2500);
   if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (NATIVE) document.documentElement.classList.add('native');
   sync();
