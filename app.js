@@ -2832,22 +2832,34 @@ async function pdfTextRows(f, password) {
   return out;
 }
 /** 有密碼的 PDF（台灣的電子帳單通常用身分證字號）：問一次密碼，可以選擇記在這台裝置 */
+/** 記住的 PDF 密碼（只存在這台裝置）：每家銀行的帳單密碼可能不同，所以存成一組清單，開檔時一個一個試 */
+function pdfPwList() {
+  let v = ''; try { v = localStorage.getItem('kakeibo-pdfpw') || ''; } catch (e) {}
+  if (!v) return [];
+  try { const a = JSON.parse(v); if (Array.isArray(a)) return a.filter(Boolean); } catch (e) {}
+  return [v];   // 舊版只存一組
+}
+function pdfPwSave(list) { try { if (list.length) localStorage.setItem('kakeibo-pdfpw', JSON.stringify(list.slice(0, 10))); else localStorage.removeItem('kakeibo-pdfpw'); } catch (e) {} }
 async function pdfRowsWithPw(f) {
-  let saved = ''; try { saved = localStorage.getItem('kakeibo-pdfpw') || ''; } catch (e) {}
-  let pw = '', tried = 0;
-  for (;;) {
-    try {
-      const rows = await pdfTextRows(f, pw || saved || undefined);
-      if (pw && pw !== saved && confirm('要在這台裝置記住這個 PDF 密碼嗎？下次就不用再輸入。（只存在這台裝置，不會上傳）')) { try { localStorage.setItem('kakeibo-pdfpw', pw); } catch (e) {} }
-      return rows;
-    } catch (e) {
-      if (!e || e.name !== 'PasswordException' || tried >= 3) throw e;
-      busy(false);
-      pw = prompt(tried || saved ? '密碼不對，請再輸入一次：' : '這個 PDF 有密碼（台灣的信用卡帳單通常是身分證字號），請輸入：') || '';
-      if (!pw) return null;
-      saved = ''; tried++; busy(true, '讀取 PDF…');
-    }
+  // 1) 沒密碼 2) 記住的每一組 3) 問使用者
+  const saved = pdfPwList();
+  for (const pw of [undefined, ...saved]) {
+    try { return await pdfTextRows(f, pw); }
+    catch (e) { if (!e || e.name !== 'PasswordException') throw e; }
   }
+  for (let tried = 0; tried < 3; tried++) {
+    busy(false);
+    const pw = prompt(tried ? '密碼不對，請再輸入一次：' : `這個 PDF 有密碼${saved.length ? `（記住的 ${saved.length} 組都不對）` : ''}，請輸入這份帳單的密碼：\n台灣的信用卡帳單常見是身分證字號、生日或身分證後幾碼，各家銀行不同。`) || '';
+    if (!pw) return null;
+    busy(true, '讀取 PDF…');
+    try {
+      const rows = await pdfTextRows(f, pw);
+      if (!saved.includes(pw) && confirm('要在這台裝置記住這個密碼嗎？之後開其他帳單會自動試。（只存在這台裝置，不會上傳）')) pdfPwSave([pw, ...saved]);
+      return rows;
+    } catch (e) { if (!e || e.name !== 'PasswordException') throw e; }
+  }
+  toast('密碼不對，沒有開啟這份 PDF', 3000);
+  return null;
 }
 /** 台灣信用卡電子帳單（台新 Richart、國泰世華）PDF → 明細列（不用 AI）
  *  每一列從右邊往左讀：折算日 → 外幣金額 → 幣別 → 消費地 → 卡號末四碼／折算日（4 位數）→ 新臺幣金額，剩下的是消費明細 */
@@ -3711,6 +3723,7 @@ try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =
 
 function fillSetNav() {
   renderLook(); renderLog(); renderBrokers();
+  if ($('#pw-clear')) { const n = pdfPwList().length; $('#pw-clear').textContent = n ? `清除 ${n} 組` : '沒有記住'; $('#pw-clear').disabled = !n; $('#pw-clear').onclick = () => { if (confirm('清除這台裝置記住的 PDF 密碼？')) { pdfPwSave([]); fillSetNav(); toast('已清除'); } }; }
   const st = S.meta.settings;
   const nv = {
     conn: !S.conn.url ? '未連線' : navigator.onLine ? (pendingCount() ? pendingCount() + ' 筆待同步' : '已同步') : '離線',
@@ -4435,8 +4448,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.5.1';
+const APP_VER = '4.5.2';
 const CHANGELOG = [
+  ['4.5.2', '2026-12-04', ['PDF 帳單密碼可以記住多組（各家銀行不同），開檔時自動一個一個試；設定 → 其他 可以清除']],
   ['4.5.1', '2026-12-03', ['台新 Richart、國泰世華的信用卡電子帳單 PDF 直接匯入（不用 AI），有密碼的 PDF 會問一次密碼，可以選擇記在這台裝置']],
   ['4.5', '2026-12-03', ['頂部可以切換「日本／台灣」，兩邊的首頁、明細、分析完全分開，各用日圓／台幣', '台灣區顯示台灣的銀行、信用卡、貸款與淨值', '貸款：輸入剩餘本金、期數、利率、寬限期，自動算每月還款，扣款日自動記帳（本金＋利息）', '台灣卡（Richart 等）在日本刷的算日本支出；匯入台灣卡的 PDF／明細時會自動對上、不重複記，並補上實際扣的台幣', '帳戶可以指定屬於日本或台灣']],
   ['4.4', '2026-11-26', ['右下角按鈕依頁面改變：資產頁＝新增交易、汽車頁＝加油', '股票帳戶移到「設定 → 股票帳戶」', '目前持股、RSU 排程整合到新增交易裡（RSU 卡片也有「＋ 歸屬排程」）', '台股名稱固定用中文，不會被同帳戶的美股影響', '電腦版左側選單在小螢幕可以捲動，設定不會被切掉']],
