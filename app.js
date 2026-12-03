@@ -2813,18 +2813,113 @@ function icAccountFromName(fname) {
   return k ? ((accs.find(a => nk(a.name).toLowerCase().includes(k)) || {}).name || '') : '';
 }
 /** 讀 PDF 的文字（pdf.js 只在需要時才載入，離線用過一次後也能用） */
-async function pdfTextRows(f) {
+async function pdfTextRows(f, password) {
   const lib = await import('./pdf.min.mjs');
   lib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', location.href).href;
-  const doc = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+  const doc = await lib.getDocument(Object.assign({ data: new Uint8Array(await f.arrayBuffer()) }, password ? { password } : {})).promise;
   const out = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const tc = await (await doc.getPage(p)).getTextContent();
     const by = {};
-    tc.items.forEach(i => { const s2 = (i.str || '').trim(); if (!s2) return; const y = Math.round(i.transform[5] * 2) / 2; (by[y] = by[y] || []).push([i.transform[4], s2]); });
-    Object.keys(by).map(Number).sort((a, b) => b - a).forEach(y => out.push(by[y].sort((a, b) => a[0] - b[0]).map(x => x[1])));
+    tc.items.forEach(i => { const s2 = (i.str || '').trim(); if (!s2) return; const y = Math.round(i.transform[5] * 2) / 2; (by[y] = by[y] || []).push([i.transform[4], s2, Math.abs(i.transform[3]) || i.height || 8]); });
+    Object.keys(by).map(Number).sort((a, b) => b - a).forEach(y => {
+      const it = by[y].sort((a, b) => a[0] - b[0]);
+      // 每一行：文字陣列，另外帶位置（y、字高、每個字串的 x、第幾頁）
+      const line = it.map(x => x[1]); line.y = y; line.h = Math.max(...it.map(x => x[2])); line.xs = it.map(x => x[0]); line.page = p;
+      out.push(line);
+    });
   }
   return out;
+}
+/** 有密碼的 PDF（台灣的電子帳單通常用身分證字號）：問一次密碼，可以選擇記在這台裝置 */
+async function pdfRowsWithPw(f) {
+  let saved = ''; try { saved = localStorage.getItem('kakeibo-pdfpw') || ''; } catch (e) {}
+  let pw = '', tried = 0;
+  for (;;) {
+    try {
+      const rows = await pdfTextRows(f, pw || saved || undefined);
+      if (pw && pw !== saved && confirm('要在這台裝置記住這個 PDF 密碼嗎？下次就不用再輸入。（只存在這台裝置，不會上傳）')) { try { localStorage.setItem('kakeibo-pdfpw', pw); } catch (e) {} }
+      return rows;
+    } catch (e) {
+      if (!e || e.name !== 'PasswordException' || tried >= 3) throw e;
+      busy(false);
+      pw = prompt(tried || saved ? '密碼不對，請再輸入一次：' : '這個 PDF 有密碼（台灣的信用卡帳單通常是身分證字號），請輸入：') || '';
+      if (!pw) return null;
+      saved = ''; tried++; busy(true, '讀取 PDF…');
+    }
+  }
+}
+/** 台灣信用卡電子帳單（台新 Richart、國泰世華）PDF → 明細列（不用 AI）
+ *  每一列從右邊往左讀：折算日 → 外幣金額 → 幣別 → 消費地 → 卡號末四碼／折算日（4 位數）→ 新臺幣金額，剩下的是消費明細 */
+/** 把 PDF 切碎的字串接回去：中文字之間不加空格，英數之間加一個空格 */
+function joinTok(arr) {
+  const cjk = c => /[\u2e80-\u9fff\uff00-\uffef（）]/.test(c || '');
+  return arr.reduce((acc, x) => !acc ? x : acc + (cjk(acc.slice(-1)) || cjk(x[0]) ? '' : ' ') + x, '');
+}
+function parseTwCard(lines, fname) {
+  // 康熙部首（⾏⽇⾦…）等相容字先轉成一般中文字
+  lines = lines.map(l => { const n = l.map(x => nk(x)); n.y = l.y; n.h = l.h; n.xs = l.xs; n.page = l.page; return n; });
+  const all = lines.map(l => joinTok(l)).join('\n');
+  if (!/新[臺台]幣/.test(all) || !/消費|交易/.test(all)) return null;
+  const bank = /台新|richart/i.test(all) ? '台新 Richart' : /國泰世華|cathay/i.test(all) ? '國泰世華' : /玉山/.test(all) ? '玉山' : /中國信託|中信/.test(all) ? '中國信託' : '';
+  // 帳單年月：檔名「_11511」或內文「115/12/02」
+  let sy = 0, sm = 0;
+  const fm = String(fname || '').match(/(1[0-9]{2})(0[1-9]|1[0-2])(?!\d)/);
+  if (fm) { sy = Number(fm[1]) + 1911; sm = Number(fm[2]); }
+  else { const tm = all.match(/(1[0-9]{2})\/(\d{1,2})\/\d{1,2}/g) || []; const last = tm.map(x => x.split('/').map(Number)).sort((a, b) => (b[0] * 100 + b[1]) - (a[0] * 100 + a[1]))[0]; if (last) { sy = last[0] + 1911; sm = last[1]; } }
+  if (!sy) { sy = Number(today().slice(0, 4)); sm = Number(today().slice(5, 7)); }
+  const roc = /^(\d{2,3})\/(\d{1,2})\/(\d{1,2})$/, md = /^(\d{1,2})\/(\d{1,2})$/;
+  const toDate = x => {
+    let m = x.match(roc); if (m) return `${Number(m[1]) + 1911}-${pad(m[2])}-${pad(m[3])}`;
+    m = x.match(md); if (!m) return '';
+    const mo = Number(m[1]); const y = mo > sm + 1 ? sy - 1 : sy;
+    return `${y}-${pad(mo)}-${pad(m[2])}`;
+  };
+  const isDate = x => roc.test(x) || md.test(x);
+  // 交易列：第一個字是日期，後面至少還有金額
+  const tx = [];
+  lines.forEach((l, i) => {
+    if (!l.length || !isDate(l[0]) || l.length < 3) return;
+    let k = 1; if (isDate(l[1])) k = 2;
+    const rest = l.slice(k);
+    if (!rest.some(x => /^-?[\d,]+$/.test(x))) return;
+    tx.push({ i, line: l, k, desc: [], above: [], below: [] });
+  });
+  if (!tx.length) return null;
+  // 消費明細欄的起點：交易列裡不是數字的第一個字串的位置（取中位數）
+  const xs = tx.filter(t => t.line[t.k] && !/^-?[\d,.]+$/.test(t.line[t.k])).map(t => t.line.xs[t.k]).filter(x => x != null).sort((a, b) => a - b);
+  const descX = xs.length ? xs[Math.floor(xs.length / 2)] : 0;
+  // 消費明細換行的部分：同一頁、起點對齊消費明細欄、離交易列不到一個字高
+  lines.forEach((l, i) => {
+    if (!l.length || isDate(l[0]) || !l.xs || Math.abs(l.xs[0] - descX) > 12) return;
+    let best = null, bd = 1e9;
+    tx.forEach(t => { if (t.line.page !== l.page) return; const d = Math.abs(t.line.y - l.y); if (d < bd) { bd = d; best = t; } });
+    if (!best || bd > Math.max(best.line.h, l.h) * 1.05) return;
+    (l.y > best.line.y ? best.above : best.below).push(joinTok(l));
+  });
+  const rows = [];
+  tx.forEach(t => {
+    const T = t.line.slice(t.k);
+    let fxDate = '', fx = 0, cur = '', place = '', twd = null;
+    if (T.length > 2 && md.test(T[T.length - 1])) fxDate = T.pop();
+    if (T.length > 1 && /^[\d,]+\.\d{1,2}$/.test(T[T.length - 1])) fx = Number(T.pop().replace(/,/g, ''));
+    if (T.length > 1 && /^[A-Z]{3}$/.test(T[T.length - 1])) cur = T.pop();
+    if (T.length > 1 && /^[A-Z]{2}$/.test(T[T.length - 1])) place = T.pop();
+    while (T.length > 1 && /^\d{4}$/.test(T[T.length - 1])) T.pop();
+    if (T.length && /^-?[\d,]+$/.test(T[T.length - 1])) twd = Number(T.pop().replace(/,/g, ''));
+    if (twd == null) return;
+    const desc = joinTok([...t.above, joinTok(T), ...t.below].filter(Boolean)).replace(/\s+/g, ' ').replace(/-\s+(?=\d)/g, '-').trim();
+    if (!desc) return;
+    // 繳款（自動扣繳、轉帳繳卡費）不是消費，略過
+    if (twd < 0 && /扣繳|扣款|繳款|轉帳|自動/.test(desc)) return;
+    const fee = /手續費|服務費/.test(desc);
+    // 分期付款用入帳日（這一期實際入帳的日子），其他用消費日
+    const row = { date: toDate(/分期/.test(desc) && t.k === 2 ? t.line[1] : t.line[0]), desc, amount: Math.abs(twd), direction: twd < 0 ? 'in' : 'out', kind: twd < 0 ? 'refund' : 'purchase', category: fee ? '其他' : '' };
+    if (fx > 0 && cur && cur !== 'TWD') { row.foreignAmount = fx; row.foreignCurrency = cur; }
+    if (place) row.place = place;
+    if (row.date) rows.push(row);
+  });
+  return rows.length ? { rows, bank } : null;
 }
 /** モバイルSuica「残高ご利用明細」PDF → 匯入格式（不用 AI） */
 function parseMobileSuica(lines) {
@@ -2867,9 +2962,23 @@ function parseMobileSuica(lines) {
 async function onStatementFile(f) {
   const isPdfF = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
   if (isPdfF) {
-    // モバイルSuica 履歷 PDF：本機直接讀，不用 AI
-    let ms = null;
-    try { busy(true, '讀取 PDF…'); ms = parseMobileSuica(await pdfTextRows(f)); } catch (e) { console.warn(e); } finally { busy(false); }
+    // モバイルSuica 履歷、台灣信用卡電子帳單：本機直接讀，不用 AI
+    let ms = null, tw = null;
+    try {
+      busy(true, '讀取 PDF…');
+      const L = await pdfRowsWithPw(f);
+      if (L) { ms = parseMobileSuica(L); if (!ms) tw = parseTwCard(L, f.name); }
+      else { busy(false); return; }
+    } catch (e) { console.warn(e); } finally { busy(false); }
+    if (tw) {
+      // 先用記過的店家猜分類
+      const storeCat = {}; (S.meta.stores || []).forEach(x => { if (x.category) storeCat[nk(x.name).toLowerCase()] = x.category; });
+      tw.rows.forEach(r => { if (!r.category) r.category = storeCat[nk(r.desc).toLowerCase()] || ''; });
+      const key = tw.bank.slice(0, 2);
+      const sug = visibleAccounts().filter(a => a.type !== '貸款' && accRegion(a) === 'tw').find(a => key && (nk(a.name).includes(key) || (key === '台新' && /richart/i.test(a.name)) || (key === '國泰' && /cathay|cube/i.test(a.name))));
+      openReconcile(tw.rows, { accountName: tw.bank, currency: 'TWD', suggestedAccount: sug ? sug.name : '', fromLabel: 'PDF' });
+      return;
+    }
     if (ms) {
       const remembered = (S.prefs.icMap || {})[ms.card];
       const guess = (visibleAccounts().find(a => /suica/i.test(nk(a.name))) || {}).name || '';
@@ -2935,7 +3044,11 @@ function recVal(t, r, cur) {
   if (cur !== 'TWD') return { v: t.jpy || t.original, target: r.amount };
   if (r.foreignAmount > 0 && (r.foreignCurrency || 'JPY') === 'JPY') return { v: t.currency === 'JPY' ? t.jpy : null, target: r.foreignAmount };
   if (t.currency === 'TWD') return { v: t.original, target: r.amount };
-  return { v: Number(t.twd) > 0 ? Number(t.twd) : null, est: t.jpy / txRate(t), target: r.amount };
+  // 台灣當地消費、手續費不會對到日幣紀錄
+  const local = r.place === 'TW' || /手續費|服務費/.test(r.desc || '');
+  // 沒有日幣原始金額的列：只有標明在日本消費（JP）的才用匯率估算去對日幣紀錄
+  const jp = !local && (r.place === 'JP' || (!r.place && !r.foreignCurrency && !(S.rec && S.rec.info.fromLabel)));
+  return { v: jp && Number(t.twd) > 0 ? Number(t.twd) : null, est: jp ? t.jpy / txRate(t) : null, target: r.amount };
 }
 function reconcile(rows, acc, cur) {
   cur = cur || 'JPY';
@@ -3027,7 +3140,7 @@ function renderReconcile() {
   $('#acc-edit').classList.add('hidden');
   openSheet('acc', '刷卡明細比對', `
     <div class="form-group" style="margin-top:6px"><div class="frow"><label>比對帳戶</label><select id="rc-acc">${accOpt}</select></div></div>
-    <div class="card"><div class="faint" style="font-size:12.5px">${fmtMD(res.from)} – ${fmtMD(res.to)}・明細 ${rows.length} 筆・合計 ${RM(sum)}${CUR === 'TWD' ? '・台幣明細' : ''}</div>
+    <div class="card"><div class="faint" style="font-size:12.5px">${fmtMD(res.from)} – ${fmtMD(res.to)}・明細 ${rows.length} 筆・合計 ${RM(sum)}${CUR === 'TWD' ? '・台幣明細' : ''}${R.info.fromLabel ? '・直接讀取（沒用 AI）' : ''}</div>
       <div class="sum3" style="margin-top:10px"><div><small>已記錄</small><b class="num">${cnt('match')}</b></div><div><small>漏記</small><b class="num exp">${cnt('missing')}</b></div><div><small>金額不同</small><b class="num">${cnt('near')}</b></div></div></div>
     <div class="set-h">處置方式</div>
     <div class="form-group">${REC_MODES.map(([k, t, d]) => `<label class="chk"><input type="radio" name="rc-mode" value="${k}" ${k === R.mode ? 'checked' : ''}><div class="mid"><b>${t}</b><small>${d}</small></div></label>`).join('')}</div>
@@ -4322,8 +4435,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.5';
+const APP_VER = '4.5.1';
 const CHANGELOG = [
+  ['4.5.1', '2026-12-03', ['台新 Richart、國泰世華的信用卡電子帳單 PDF 直接匯入（不用 AI），有密碼的 PDF 會問一次密碼，可以選擇記在這台裝置']],
   ['4.5', '2026-12-03', ['頂部可以切換「日本／台灣」，兩邊的首頁、明細、分析完全分開，各用日圓／台幣', '台灣區顯示台灣的銀行、信用卡、貸款與淨值', '貸款：輸入剩餘本金、期數、利率、寬限期，自動算每月還款，扣款日自動記帳（本金＋利息）', '台灣卡（Richart 等）在日本刷的算日本支出；匯入台灣卡的 PDF／明細時會自動對上、不重複記，並補上實際扣的台幣', '帳戶可以指定屬於日本或台灣']],
   ['4.4', '2026-11-26', ['右下角按鈕依頁面改變：資產頁＝新增交易、汽車頁＝加油', '股票帳戶移到「設定 → 股票帳戶」', '目前持股、RSU 排程整合到新增交易裡（RSU 卡片也有「＋ 歸屬排程」）', '台股名稱固定用中文，不會被同帳戶的美股影響', '電腦版左側選單在小螢幕可以捲動，設定不會被切掉']],
   ['4.3', '2026-11-26', ['台股（含 0050、0056、00878 等 ETF）改用證交所報價，代號開頭的 0 不會再不見', '可以新增、改名、刪除股票帳戶', '個股可以刪除整檔；每筆持股旁邊有編輯圖示；同一檔重複輸入目前持股會問要不要更新', '電腦版詳情的文字不再貼邊']],
