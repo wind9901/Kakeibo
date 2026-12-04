@@ -1860,6 +1860,47 @@ function compress(file, maxSide, q) {
     img.src = url;
   });
 }
+// ---------- 相機連拍：拍完一張可以再拍，最後一起辨識（各自一筆，或合併成同一張長收據）----------
+S.shots = [];
+function onCam(e) {
+  const f = (e.target.files || [])[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!$('#shot-go')) S.shots = [];
+  S.shots.push(f);
+  openShots();
+}
+function openShots() {
+  const n = S.shots.length;
+  if (!n) { closeSheet('detail'); return; }
+  let mode = 'sep'; try { mode = localStorage.getItem('kakeibo-shotMode') || 'sep'; } catch (e) {}
+  const urls = S.shots.map(f => URL.createObjectURL(f));
+  const h = `<div class="shots">${urls.map((u, i) => `<div class="shot" style="background-image:url('${u}')"><b>${i + 1}</b><button data-shot-del="${i}" aria-label="刪除第 ${i + 1} 張">${icon('x')}</button></div>`).join('')}
+      <button class="shot add" id="shot-more">${icon('camera')}<span>再拍一張</span></button></div>
+    ${n > 1 ? `<div class="seg shot-mode" id="shot-mode"><button data-m="sep" class="${mode === 'sep' ? 'on' : ''}">每張各記一筆</button><button data-m="one" class="${mode === 'one' ? 'on' : ''}">同一張長收據</button></div>
+    <div class="hint" id="shot-hint"></div>` : `<div class="hint">收據太長拍不完、或有好幾張收據，可以按「再拍一張」繼續拍。</div>`}
+    <button class="btn" id="shot-go">${icon('sparkles')}<span>開始辨識</span></button>`;
+  closeSheet('detail');
+  openSheet('detail', `已拍 ${n} 張`, h);
+  const setMode = m => {
+    mode = m; try { localStorage.setItem('kakeibo-shotMode', m); } catch (e) {}
+    $$('#shot-mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+    if ($('#shot-hint')) $('#shot-hint').textContent = m === 'one' ? `${n} 張照片合併成一筆，請依收據由上到下的順序拍（上下重疊一點沒關係，重複的品項只算一次）。` : `${n} 張收據各自辨識、各自記成一筆。`;
+    $('#shot-go span').textContent = n === 1 ? '開始辨識' : m === 'one' ? `合併辨識成一筆` : `辨識 ${n} 張收據`;
+  };
+  setMode(n > 1 && mode === 'one' ? 'one' : 'sep');
+  $$('#shot-mode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+  $$('#d-body [data-shot-del]').forEach(b => b.onclick = () => { S.shots.splice(+b.dataset.shotDel, 1); urls.forEach(u => URL.revokeObjectURL(u)); openShots(); });
+  $('#shot-more').onclick = () => { if (S.shots.length >= 8 && mode === 'one') return toast('一張長收據最多 8 張照片'); $('#f-cam').click(); };
+  $('#shot-go').onclick = () => {
+    const fs = S.shots.slice(); S.shots = [];
+    urls.forEach(u => URL.revokeObjectURL(u));
+    closeSheet('detail');
+    if (fs.length === 1) handleReceiptFile(fs[0]);
+    else if (mode === 'one') handleReceiptFile(fs[0], fs.slice(1, 8));
+    else handleReceiptFiles(fs);
+  };
+}
 async function onPhoto(e) {
   const fs = [...(e.target.files || [])];
   e.target.value = '';
@@ -2007,21 +2048,30 @@ async function checkClipPill() {
   clearTimeout(clipTimer); clipTimer = setTimeout(hideClipPill, 12000);
 }
 /** 收據檔案（相機、選檔、拖曳、貼上共用）。照片只在記憶體中處理 */
-async function handleReceiptFile(f) {
+async function handleReceiptFile(f, more) {
+  more = more || [];
   const isPdf = f.type === 'application/pdf';
   if (!isPdf && !/^image\//.test(f.type)) return toast('請使用圖片或 PDF');
   if (!canOnline() && !S.prefs.queuePhotos) return toast(navigator.onLine ? '請先到設定連線 Google 試算表' : '離線中：請手動輸入，或在設定開啟「離線時暫存收據」', 3500);
   if (isPdf && f.size > 8 * 1024 * 1024) return toast('PDF 太大（上限 8MB）');
   let b64, mime = isPdf ? 'application/pdf' : 'image/jpeg';
-  try { b64 = isPdf ? await readB64(f) : await compress(f, 2000, .85); } catch (err) { return toast(err.message + (isPdf ? '' : '（HEIC 格式請改存成 JPG）'), 4000); }
-  if (!canOnline()) { await queuePhoto(b64, mime); return; }
-  busy(true, 'AI 辨識收據中', '通常需要 5～20 秒', true);
+  let extra = [];
+  try {
+    b64 = isPdf ? await readB64(f) : await compress(f, 2000, .85);
+    for (const m of more) extra.push({ image: await compress(m, 2000, .85), mimeType: 'image/jpeg' });
+  } catch (err) { return toast(err.message + (isPdf ? '' : '（HEIC 格式請改存成 JPG）'), 4000); }
+  if (!canOnline()) {
+    if (extra.length) return toast('離線時不能合併多張照片，請連線後再試', 3500);
+    await queuePhoto(b64, mime); return;
+  }
+  busy(true, extra.length ? `AI 辨識長收據（${extra.length + 1} 張合併）` : 'AI 辨識收據中', '通常需要 5～20 秒', true);
   const t0 = Date.now();
   const tick = setInterval(() => { $('#busySub').textContent = `已經過 ${Math.round((Date.now() - t0) / 1000)} 秒${Date.now() - t0 > 30000 ? '，AI 回應較慢，請稍候' : ''}`; }, 1000);
   try {
-    const r = await api('analyzeReceipt', { image: b64, mimeType: mime }, 150000);
+    const r = await api('analyzeReceipt', extra.length ? { image: b64, mimeType: mime, more: extra } : { image: b64, mimeType: mime }, 150000);
     clearInterval(tick);
-    b64 = null; busy(false);
+    b64 = null; extra = null; busy(false);
+    if (more.length && !(r.imagesUsed > 1)) setTimeout(() => toast('後端還是舊版，只辨識了第一張。請更新 Code.gs 才能合併長收據', 5000), 600);
     if (r.docType === 'list' && (r.listType === 'card' || r.listType === 'bank')) { closeSheet('entry'); openReconcile(r.transactions, r); }
     else if (r.docType === 'list') { closeSheet('entry'); openBatch(r); }
     else if (!$('#sh-entry').classList.contains('on')) openEntry({ receipt: r });
@@ -4567,8 +4617,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.7.1';
+const APP_VER = '4.8';
 const CHANGELOG = [
+  ['4.8', '2026-12-04', ['拍收據可以連拍：拍完按「再拍一張」繼續，最後一起辨識', '多張照片可選「每張各記一筆」或「同一張長收據」（合併成一筆，需更新 Code.gs）']],
   ['4.7.1', '2026-12-04', ['電腦橫向畫面：「記一筆」和「AI 辨識」合併成同一顆按鈕，左邊手動記帳、右邊紅色相機是 AI 辨識（快捷鍵 N／R 不變）']],
   ['4.7', '2026-12-04', ['股票賣出可以選「入帳帳戶」，存檔後自動記帳：本金不算收入，扣掉手續費和交易稅後的獲利算收入、賠錢算支出', '台股手續費（0.1425%，最低 20 元）和證交稅（股票 0.3%、ETF 0.1%）自動帶入，可以改', '已實現損益會扣掉手續費和交易稅（需更新 Code.gs）']],
   ['4.6.2', '2026-12-04', ['台股報價多一個來源（Yahoo）：證交所抓不到時改用它，0050、0056、00919 等 ETF 也有', '所有來源都失敗時保留上次的價格，不會變成空白（需更新 Code.gs）']],
@@ -4704,7 +4755,7 @@ function bind() {
   $('#f-stmt').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onStatementFile(f); };
   $('#e-acc').onchange = onAccChange; $('#e-to').onchange = onAccChange;
   $('#e-cam').onclick = startScan;
-  $('#f-cam').onchange = onPhoto;
+  $('#f-cam').onchange = onCam;
   $('#f-pick').onchange = onPhoto;
   $$('[data-act]').forEach(b => b.onclick = () => {
     const a = b.dataset.act;

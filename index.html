@@ -172,6 +172,16 @@ html:not([data-theme]) .ai-fab { background: var(--red); color: #fff; box-shadow
 html:not([data-theme]) .sheet { border-radius: 22px 22px 0 0; }
 html:not([data-theme]) .sheet-h h2 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 24px; }
 html:not([data-theme]) .exp { color: var(--red); }
+/* ===== 相機連拍 ===== */
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 14px; }
+.shot { position: relative; aspect-ratio: 3 / 4; border-radius: 10px; background: var(--surface-2) center / cover no-repeat; border: 1px solid var(--line); }
+.shot b { position: absolute; left: 6px; top: 6px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ink); color: var(--bg); font-size: 12px; display: grid; place-items: center; padding: 0 6px; }
+.shot button { position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; }
+.shot button svg.i { width: 15px; height: 15px; }
+.shot.add { border: 1.5px dashed var(--line-2); background: none; color: var(--ink-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.shot.add svg.i { width: 24px; height: 24px; }
+.shot-mode { margin-bottom: 8px; }
+.shot-mode button { flex: 1; }
 /* ===== 明細：收據樣式 ===== */
 .rcpt-wrap { filter: drop-shadow(0 1px 1px rgba(0,0,0,.07)) drop-shadow(0 8px 18px rgba(31,61,51,.10)); margin: 4px 2px 18px; }
 .rcpt { --paper: #fbf9f4; background: var(--paper); padding: 26px 20px 30px; color: var(--ink);
