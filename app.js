@@ -2125,7 +2125,7 @@ function groupHtml(t) {
   if (!t.group) return '';
   const sib = S.txs.filter(x => x.group === t.group);
   if (sib.length < 2) return '';
-  return `<div class="set-h">同一張收據拆成 ${sib.length} 筆</div><div class="form-group">${sib.map(x => `<div class="kv"><span>${catInfo('支出', x.category).icon} ${esc(x.category)}${x.id === t.id ? '（這筆）' : ''}</span><span class="num">${money(x.original, x.currency)}</span></div>`).join('')}<div class="kv"><span>收據合計</span><span class="num">${money(sib.reduce((a, x) => a + x.original, 0), t.currency)}</span></div></div>`;
+  return `<div class="rc-sec">同一張收據拆成 ${sib.length} 筆</div><div class="form-group">${sib.map(x => `<div class="kv"><span>${catInfo('支出', x.category).icon} ${esc(x.category)}${x.id === t.id ? '（這筆）' : ''}</span><span class="num">${money(x.original, x.currency)}</span></div>`).join('')}<div class="kv"><span>收據合計</span><span class="num">${money(sib.reduce((a, x) => a + x.original, 0), t.currency)}</span></div></div>`;
 }
 function openDetail(id) {
   const t = S.txs.find(x => x.id === id);
@@ -2168,17 +2168,27 @@ function openDetail(id) {
   info.push(['來源', (t.source || '手動') + (t._pending ? '・待同步' : '')]);
   const tel = (t.storePhone || '').replace(/[^\d+]/g, '');
   const mapQ = encodeURIComponent([t.store, t.storeAddress].filter(Boolean).join(' '));
-  const store = t.store && (t.storeAddress || t.storePhone) ? `<div class="set-h">店家資訊</div><div class="form-group">
-      <div class="store-item" style="pointer-events:none"><div class="ico">${icon('store')}</div><div><b>${esc(t.store)}</b>${t.storeAddress ? `<small>${esc(t.storeAddress)}</small>` : ''}${t.storePhone ? `<small>${icon('phone', 'ii')} ${esc(t.storePhone)}</small>` : ''}</div></div>
-      <div class="call-row">${tel ? `<a href="tel:${tel}">${icon('phone')}打電話</a>` : ''}<a href="https://www.google.com/maps/search/?api=1&query=${mapQ}" target="_blank" rel="noopener">${icon('map')}地圖</a></div></div>` : '';
-  const items = t.items && t.items.length ? `<div class="set-h">品項（${t.items.length}）</div><div class="form-group">${t.items.map(i =>
-    `<div class="kv"><span>${esc(i.name_zh || i.name || '（未命名）')}${i.name && i.name_zh && i.name !== i.name_zh ? `<br><small class="faint">${esc(i.name)}</small>` : ''}${i.qty > 1 ? ` ×${i.qty}` : ''}</span><span class="num">${money(i.subtotal, t.currency)}${i.tax ? `<small class="faint"> +${i.tax}%</small>` : ''}</span></div>`).join('')}</div>` : '';
-  const html = `<div class="det-hero"><div class="ico" style="background:${hashTint(t.category)}">${c.icon}</div>
-      <div class="det-amt"><span class="num ${t.type === '收入' ? 'inc' : ''}">${sign}${t.currency === 'TWD' ? 'NT$' : '¥'}</span><input class="num ${t.type === '收入' ? 'inc' : ''}" data-f="original" inputmode="decimal" value="${esc(t.original)}" aria-label="金額"></div>
-      <div class="sub">${esc(t.type)}・${esc(t.type === '振替' ? t.category : (t.store || t.category))}<span class="det-saved" id="det-saved"></span></div></div>
+  const storeInfo = t.storeAddress || t.storePhone ? `<div class="rc-store-info">${t.storeAddress ? esc(t.storeAddress) + '<br>' : ''}${t.storePhone ? 'TEL ' + esc(t.storePhone) : ''}
+      <div class="call-row">${tel ? `<a href="tel:${tel}">${icon('phone')}打電話</a>` : ''}${t.store ? `<a href="https://www.google.com/maps/search/?api=1&query=${mapQ}" target="_blank" rel="noopener">${icon('map')}地圖</a>` : ''}</div></div>` : '';
+  const items = t.items && t.items.length ? `<hr class="rc-cut"><div class="rc-sec">品項 ${t.items.length}</div>${t.items.map(i =>
+    `<div class="rc-item"><span class="nm">${esc(i.name_zh || i.name || '（未命名）')}${i.name && i.name_zh && i.name !== i.name_zh ? `<small>${esc(i.name)}</small>` : ''}</span>${i.qty > 1 ? `<span class="q">×${i.qty}</span>` : ''}<span class="p num">${money(i.subtotal, t.currency)}${i.tax ? `<small class="faint"> +${i.tax}%</small>` : ''}</span></div>`).join('')}` : '';
+  const grp = groupHtml(t);
+  const dd = new Date(t.date + 'T00:00:00');
+  const html = `<div class="rcpt-wrap"><div class="rcpt">
+    <div class="det-hero"><div class="ico" style="background:${hashTint(t.category)}">${c.icon}</div>
+      <div class="rc-store">${esc(t.type === '振替' ? (t.category || '振替') : (t.store || t.category))}</div>
+      <div class="rc-meta">${esc(t.date.replace(/-/g, '/'))}（${'日一二三四五六'[dd.getDay()] || ''}）・${esc(t.type)}${t.account ? '・' + esc(t.account) : ''}</div></div>
+    ${storeInfo}${items}
+    <hr class="rc-cut">
+    <div class="rc-total"><span>${t.type === '收入' ? '收入' : t.type === '振替' ? '金額' : '合計'}</span><div class="det-amt"><span class="num ${t.type === '收入' ? 'inc' : ''}">${sign}${t.currency === 'TWD' ? 'NT$' : '¥'}</span><input class="num ${t.type === '收入' ? 'inc' : ''}" data-f="original" inputmode="decimal" value="${esc(t.original)}" aria-label="金額"></div></div>
+    <div class="rc-saved"><span class="det-saved" id="det-saved"></span></div>
+    <hr class="rc-cut">
     <div class="form-group det-form">${f.join('')}</div>
+    <hr class="rc-cut">
     <div class="form-group">${info.map(r => `<div class="kv"><span>${r[0]}</span><span>${esc(r[1])}</span></div>`).join('')}</div>
-    ${store}${items}${groupHtml(t)}
+    ${grp ? '<hr class="rc-cut">' + grp : ''}
+    <div class="rc-foot"><div class="rc-bar"></div><small>No. ${esc(String(t.id).slice(-12).toUpperCase())}</small><div class="rc-thanks">IKURAですか — ありがとうございました</div></div>
+  </div></div>
     <div class="btn-row det-act" style="margin-top:6px"><button class="btn danger" data-d="del">${icon('trash')}刪除</button><button class="btn sec copy" data-d="copy">${icon('copy')}複製</button><button class="btn sec" data-d="edit">${icon('pencil')}編輯</button></div>
     <div class="hint" style="text-align:center;margin-top:8px">直接修改上面的欄位，離開欄位後會自動儲存。品項、幣別等請按「編輯」。</div>`;
   const inPane = isWide() && S.page === 'list';
@@ -4453,8 +4463,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.6';
+const APP_VER = '4.6.1';
 const CHANGELOG = [
+  ['4.6.1', '2026-12-04', ['拿掉左上角的 IKURA 標誌', '明細點開改成收據的樣子：店名、日期、品項、合計，底下一樣可以直接改', '各區塊不再用外框，改用線條分隔；帳戶改成頂端一條粗線']],
   ['4.6', '2026-12-04', ['App 改名為「IKURAですか」，換上新圖示', '新的預設外觀「IKURA」：白底、深綠字、紅色重點，窄體大標題與大數字', '卡片改細框線、按鈕改膠囊形、分頁籤改紅色底線，AI 按鈕改紅色', '原本的深青配色移到 設定→外觀→深青，操作方式都沒變']],
   ['4.5.3', '2026-12-04', ['台幣的信用卡在日本刷：在日本區記帳時維持日幣，卡片的台幣餘額用帳單實際扣款或當天匯率換算']],
   ['4.5.2', '2026-12-04', ['PDF 帳單密碼可以記住多組（各家銀行不同），開檔時自動一個一個試；設定 → 其他 可以清除']],

@@ -106,11 +106,6 @@ html:not([data-theme]) .sec-h h2 { font-size: 24px; }
 html:not([data-theme]) .sec-h h2::after { content: "."; }
 html:not([data-theme]) .card h3 { font-size: 19px; }
 html:not([data-theme]) .sec-h a, html:not([data-theme]) .link { color: var(--ink); font-weight: 500; border-bottom: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); }
-/* 品牌：紅色橢圓 */
-.brand-logo { display: none; }
-html:not([data-theme]) .brand-logo { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 9px; margin-right: 8px; border-radius: 50%;
-  background: var(--red); color: #fff; font-family: "Archivo", sans-serif; font-variation-settings: 'wdth' 75; font-weight: 800; font-size: 11px; letter-spacing: .06em; vertical-align: 1px; }
-html:not([data-theme]) .brand-logo::after { content: ""; position: absolute; inset: -3px 1px -3px -2px; border: 1px solid var(--red); border-radius: 50%; transform: rotate(-7deg); }
 /* 首頁大數字：不用色塊，直接用大字 */
 html:not([data-theme]) .hero { background: none; color: var(--ink); box-shadow: none; border-radius: 0; padding: 4px 2px 6px; }
 html:not([data-theme]) .hero::before, html:not([data-theme]) .hero::after { display: none; }
@@ -129,11 +124,20 @@ html:not([data-theme]) .inv-upd { color: var(--ink-2); opacity: 1; }
 html:not([data-theme]) .inv-upd button { background: none; border: 1px solid var(--ink); color: var(--ink); }
 html.reg-tw:not([data-theme]) .hero { background: none; }
 html.reg-tw:not([data-theme]) .hero .big { color: var(--red); }
-/* 卡片：拿掉陰影，改細框線 */
-html:not([data-theme]) .card, html:not([data-theme]) .form-group, html:not([data-theme]) .tx-group, html:not([data-theme]) .acc-card,
-html:not([data-theme]) .search-bar, html:not([data-theme]) .store-item { box-shadow: none; border: 1px solid var(--line); }
+/* 區塊：不用外框，只用線條分隔 */
+html:not([data-theme]) .card, html:not([data-theme]) .form-group, html:not([data-theme]) .tx-group {
+  box-shadow: none; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+html:not([data-theme]) .card { padding: 16px 2px 18px; margin-bottom: 6px; }
+html:not([data-theme]) .form-group { border-bottom: 1px solid var(--line); }
+html:not([data-theme]) .form-group .frow, html:not([data-theme]) .form-group .kv { padding-left: 2px; padding-right: 2px; }
 html:not([data-theme]) .card .card, html:not([data-theme]) .form-group .form-group, html:not([data-theme]) .tx-group .tx-group { border: 0; }
-html:not([data-theme]) .tx-group { border-width: 1px 0; border-radius: 0; background: transparent; }
+html:not([data-theme]) .tx-group { border-bottom: 1px solid var(--line); }
+html:not([data-theme]) .search-bar { box-shadow: none; background: transparent; border: 0; border-bottom: 1px solid var(--line-2); border-radius: 0; padding-left: 2px; }
+html:not([data-theme]) .store-item { box-shadow: none; border: 0; }
+/* 帳戶：頂端一條深色粗線，像規格表 */
+html:not([data-theme]) .acc-card { box-shadow: none; background: transparent; border: 0; border-top: 2px solid var(--ink); border-radius: 0; padding: 10px 4px 12px; }
+html:not([data-theme]) .acc-card.tot { border-top-color: var(--red); }
+html:not([data-theme]) #accAddCard { border: 0 !important; border-top: 2px dashed var(--line-2) !important; border-radius: 0; }
 html:not([data-theme]) .tx { padding-left: 4px; padding-right: 4px; }
 html:not([data-theme]) .tx .mid b { font-weight: 500; color: var(--ink); }
 html:not([data-theme]) .tx .amt { color: var(--ink); }
@@ -168,6 +172,49 @@ html:not([data-theme]) .ai-fab { background: var(--red); color: #fff; box-shadow
 html:not([data-theme]) .sheet { border-radius: 22px 22px 0 0; }
 html:not([data-theme]) .sheet-h h2 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 24px; }
 html:not([data-theme]) .exp { color: var(--red); }
+/* ===== 明細：收據樣式 ===== */
+.rcpt-wrap { filter: drop-shadow(0 1px 1px rgba(0,0,0,.07)) drop-shadow(0 8px 18px rgba(31,61,51,.10)); margin: 4px 2px 18px; }
+.rcpt { --paper: #fbf9f4; background: var(--paper); padding: 26px 20px 30px; color: var(--ink);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 14px 51% repeat-x, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 14px 51% repeat-x;
+          mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 14px 51% repeat-x, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 14px 51% repeat-x; }
+@media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .rcpt { --paper: #222927; } }
+:root[data-mode="dark"] .rcpt { --paper: #222927; }
+.rcpt .det-hero { padding: 0 0 4px; text-align: center; }
+.rcpt .det-hero .ico { width: 40px; height: 40px; border-radius: 50%; margin: 0 auto 8px; }
+.rcpt .det-hero .ico svg.i { width: 21px; height: 21px; }
+.rc-store { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 26px; line-height: 1.05; word-break: break-word; }
+.rc-meta { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; line-height: 1.5; }
+.rc-cut { border: 0; border-top: 1.5px dashed var(--line-2); margin: 14px 0; height: 0; }
+.rc-sec { font-size: 11.5px; color: var(--ink-3); letter-spacing: .08em; margin: 0 0 4px; }
+.rcpt .form-group { background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0; margin: 0; overflow: visible; }
+.rcpt .frow, .rcpt .kv { padding: 0 !important; min-height: 38px; border: 0 !important; font-size: 14px; }
+.rcpt .kv { padding: 6px 0 !important; min-height: 0; }
+.rcpt .frow > label { font-weight: 500; font-size: 13.5px; width: 82px; }
+.rcpt .frow input, .rcpt .frow select { font-size: 15px; padding: 9px 0; color: var(--ink); }
+.rcpt .frow .grow small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.rcpt .det-form .frow input:hover, .rcpt .det-form .frow select:hover, .rcpt .det-form .frow input:focus { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rc-item { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 14px; }
+.rc-item .nm { flex: 1; min-width: 0; }
+.rc-item .nm small { display: block; color: var(--ink-3); font-size: 11.5px; }
+.rc-item .q { color: var(--ink-2); font-size: 13px; flex: none; }
+.rc-item .p { flex: none; text-align: right; font-weight: 600; }
+.rc-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.rc-total > span { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 22px; flex: none; }
+.rcpt .det-amt { justify-content: flex-end; font-size: 34px; font-family: "Archivo", var(--num); font-variation-settings: 'wdth' 70; font-weight: 800; min-width: 0; }
+.rcpt .det-amt input { text-align: left; padding: 2px 0 2px 2px; width: auto; }
+.rcpt .frow:has(.switch) { padding: 7px 0 !important; }
+.det-act .btn { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+.rcpt .det-amt .inc { color: var(--income); }
+.rc-saved { text-align: right; min-height: 16px; }
+.rcpt .det-saved { margin: 0; }
+.rc-store-info { text-align: center; font-size: 12.5px; color: var(--ink-2); line-height: 1.55; }
+.rc-store-info .call-row { padding: 8px 0 0; justify-content: center; }
+.rc-store-info .call-row a { flex: none; padding: 0 14px; background: none; border: 1px solid var(--line-2); color: var(--ink); }
+.rc-foot { text-align: center; margin-top: 18px; }
+.rc-bar { height: 34px; margin: 0 auto 6px; width: 72%; max-width: 240px; opacity: .85;
+  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 4px, var(--ink) 4px 5px, transparent 5px 8px, var(--ink) 8px 11px, transparent 11px 12px, var(--ink) 12px 13px, transparent 13px 16px); }
+.rc-foot small { font-size: 11px; color: var(--ink-3); letter-spacing: .06em; }
+.rc-thanks { font-size: 12.5px; color: var(--ink-2); margin-top: 8px; }
 /* ===== 液態玻璃（設定 → 外觀，可調透明度）===== */
 html.glass body { background: var(--bg); }
 html.glass body::before { content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
@@ -1001,7 +1048,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 
 <header class="appbar">
   <div>
-    <div class="sub"><span class="brand-logo">IKURA</span><span id="hdrSub"></span></div>
+    <div class="sub" id="hdrSub"></div>
     <div class="title-row"><h1 id="hdrTitle">首頁</h1><div class="reg-seg" id="regSeg" role="group" aria-label="地區"><button data-reg="jp" class="on">日本</button><button data-reg="tw">台灣</button></div></div>
   </div>
   <div class="acts">
