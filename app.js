@@ -488,6 +488,8 @@ function amtIn(t, accName, side) {
   if (side === 'to' && Number(t.toAmount) > 0) return Number(t.toAmount);
   if (t.currency === a.currency) return t.original;
   if (a.currency === 'JPY') return t.jpy;
+  // 台幣的卡在日本刷（日幣紀錄）：有帳單上實際扣的台幣就用它，否則用消費日的匯率換算
+  if (a.currency === 'TWD' && t.currency === 'JPY') return Number(t.twd) > 0 ? Number(t.twd) : Math.round(t.jpy / txRate(t));
   return t.rate > 0 ? t.jpy / t.rate : 0;
 }
 function balances() {
@@ -1311,7 +1313,9 @@ function applyPreset() {
 }
 function onAccChange() {
   const am = accMap(); const from = am[$('#e-acc').value]; const to = am[$('#e-to').value];
-  if (from && from.currency === 'TWD') { E.forced = true; setCurrency('TWD'); }
+  // 台幣帳戶：在台灣區預設台幣；在日本區（例如台灣的信用卡在日本刷）維持日幣，可以自己切換
+  if (from && from.currency === 'TWD' && REG() === 'tw') { E.forced = true; setCurrency('TWD'); }
+  else if (from && from.currency === 'TWD' && from.type !== '信用卡' && from.type !== '貸款') { E.forced = true; setCurrency('TWD'); }
   else if (E.forced) { E.forced = false; setCurrency('JPY'); }
   const cross = E.type === '振替' && from && to && from.currency !== to.currency;
   $('#e-toAmtRow').classList.toggle('hidden', !cross);
@@ -1343,8 +1347,9 @@ function setInst(n) {
   sel.value = n > 1 ? String(n) : '0'; updInst();
 }
 function setCurrency(c) {
+  // 台幣的卡也可以記日幣（在日本刷）；台幣銀行帳戶、現金維持台幣
   const am = accMap(); const from = am[$('#e-acc').value];
-  if (from && from.currency === 'TWD') c = 'TWD';
+  if (from && from.currency === 'TWD' && from.type !== '信用卡' && c !== 'TWD' && !E.allowJpy) c = 'TWD';
   E.currency = c;
   const b = $('#e-cur');
   b.textContent = c === 'TWD' ? 'NT$ 台幣' : '¥ 日圓';
@@ -2379,7 +2384,7 @@ function instLabel(t) {
 // ---------- 台幣換算（Richart 等台灣發行的卡）----------
 /** 這個帳戶的日幣消費要不要備註台幣（手動設定優先；名稱有 Richart 時預設開啟） */
 const wantsTwd = a => !!a && a.currency === 'JPY' && (a.showTwd === '1' || (a.showTwd !== '0' && /richart/i.test(a.name)));
-const needsTwd = t => { if (t.currency !== 'JPY' || Number(t.twd) > 0) return false; const am = accMap(); return wantsTwd(am[t.account]) || (t.type === '振替' && wantsTwd(am[t.toAccount])); };
+const needsTwd = t => { if (t.currency !== 'JPY' || Number(t.twd) > 0) return false; const am = accMap(); const tw = a => wantsTwd(a) || (!!a && a.currency === 'TWD'); return tw(am[t.account]) || (t.type === '振替' && tw(am[t.toAccount])); };
 /** 台灣的卡：可以切換用台幣顯示（帳戶設定同步；舊版後端沒有這欄時存在這台裝置） */
 const dispCur = a => !a ? 'JPY' : a.currency === 'JPY' && wantsTwd(a) && (REG() === 'tw' || (a.dispCur || (S.prefs.accCur || {})[a.name]) === 'TWD') ? 'TWD' : a.currency;
 const showsTwd = a => !!a && a.currency === 'JPY' && dispCur(a) === 'TWD';
@@ -4448,8 +4453,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.5.2';
+const APP_VER = '4.5.3';
 const CHANGELOG = [
+  ['4.5.3', '2026-12-04', ['台幣的信用卡在日本刷：在日本區記帳時維持日幣，卡片的台幣餘額用帳單實際扣款或當天匯率換算']],
   ['4.5.2', '2026-12-04', ['PDF 帳單密碼可以記住多組（各家銀行不同），開檔時自動一個一個試；設定 → 其他 可以清除']],
   ['4.5.1', '2026-12-03', ['台新 Richart、國泰世華的信用卡電子帳單 PDF 直接匯入（不用 AI），有密碼的 PDF 會問一次密碼，可以選擇記在這台裝置']],
   ['4.5', '2026-12-03', ['頂部可以切換「日本／台灣」，兩邊的首頁、明細、分析完全分開，各用日圓／台幣', '台灣區顯示台灣的銀行、信用卡、貸款與淨值', '貸款：輸入剩餘本金、期數、利率、寬限期，自動算每月還款，扣款日自動記帳（本金＋利息）', '台灣卡（Richart 等）在日本刷的算日本支出；匯入台灣卡的 PDF／明細時會自動對上、不重複記，並補上實際扣的台幣', '帳戶可以指定屬於日本或台灣']],
