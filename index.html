@@ -692,6 +692,13 @@ kbd { font-family: var(--num); font-size: 11px; font-weight: 700; min-width: 20p
   .side-scan, .side-nav button, .side-link { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; border-radius: 12px;
     padding: 11px 14px; font-size: 15px; font-weight: 650; color: var(--ink-2); text-align: left; }
   .side-scan { background: var(--brand-soft); color: var(--brand-ink); margin-bottom: 14px; }
+  .side-add { display: flex; gap: 2px; margin-bottom: 18px; }
+  .side-add .side-new { flex: 1; min-width: 0; border-radius: 14px 4px 4px 14px !important; }
+  .side-add .side-ai { flex: none; width: 64px; padding: 0; flex-direction: column; gap: 1px; border-radius: 4px 14px 14px 4px !important; }
+  .side-add .side-ai svg.i { width: 20px; height: 20px; }
+  .side-add .side-ai small { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; line-height: 1; }
+  html:not([data-theme]) .side-add .side-new { border-radius: 28px 6px 6px 28px !important; }
+  html:not([data-theme]) .side-add .side-ai { background: var(--red); color: #fff !important; border-radius: 6px 28px 28px 6px !important; }
   .side-nav { display: flex; flex-direction: column; gap: 2px; }
   .side-nav button.on { background: var(--surface-2); color: var(--ink); }
   .side-nav button.on svg.i { color: var(--brand-ink); }
@@ -1030,8 +1037,10 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 <body>
 <aside class="sidebar" id="sidebar">
   <div class="brand"><img src="icon-192.png" alt=""><div><b>IKURAですか</b><small id="sideSub">日圓・台幣</small></div></div>
-  <button class="btn side-new" data-act="new"><span data-icon="plus"></span>記一筆<kbd>N</kbd></button>
-  <button class="side-scan" data-act="scan"><span data-icon="camera"></span><span class="scan-lbl">AI 辨識</span><kbd>R</kbd></button>
+  <div class="side-add">
+    <button class="btn side-new" data-act="new" title="手動記一筆（N）"><span data-icon="plus"></span>記一筆<kbd>N</kbd></button>
+    <button class="btn side-ai" data-act="ai" title="AI 辨識：收據、截圖、明細檔（R）" aria-label="AI 辨識"><span data-icon="camera"></span><small>AI</small></button>
+  </div>
   <nav class="side-nav">
     <button class="on" data-tab="home"><span data-icon="home"></span>首頁<kbd>1</kbd></button>
     <button data-tab="list"><span data-icon="list"></span>明細<kbd>2</kbd></button>

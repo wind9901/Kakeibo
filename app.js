@@ -4567,8 +4567,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.7';
+const APP_VER = '4.7.1';
 const CHANGELOG = [
+  ['4.7.1', '2026-12-04', ['電腦橫向畫面：「記一筆」和「AI 辨識」合併成同一顆按鈕，左邊手動記帳、右邊紅色相機是 AI 辨識（快捷鍵 N／R 不變）']],
   ['4.7', '2026-12-04', ['股票賣出可以選「入帳帳戶」，存檔後自動記帳：本金不算收入，扣掉手續費和交易稅後的獲利算收入、賠錢算支出', '台股手續費（0.1425%，最低 20 元）和證交稅（股票 0.3%、ETF 0.1%）自動帶入，可以改', '已實現損益會扣掉手續費和交易稅（需更新 Code.gs）']],
   ['4.6.2', '2026-12-04', ['台股報價多一個來源（Yahoo）：證交所抓不到時改用它，0050、0056、00919 等 ETF 也有', '所有來源都失敗時保留上次的價格，不會變成空白（需更新 Code.gs）']],
   ['4.6.1', '2026-12-04', ['拿掉左上角的 IKURA 標誌', '明細點開改成收據的樣子：店名、日期、品項、合計，底下一樣可以直接改', '各區塊不再用外框，改用線條分隔；帳戶改成頂端一條粗線']],
@@ -4707,7 +4708,7 @@ function bind() {
   $('#f-pick').onchange = onPhoto;
   $$('[data-act]').forEach(b => b.onclick = () => {
     const a = b.dataset.act;
-    if (a === 'new') openEntry(); if (a === 'scan') startScan(); if (a === 'settings') openSettings();
+    if (a === 'new') openEntry(); if (a === 'scan') startScan(); if (a === 'ai') aiMenu(); if (a === 'settings') openSettings();
   });
   $$('.side-nav [data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab));
   // 拖曳 / 貼上收據（iPad 分割畫面、Mac）
