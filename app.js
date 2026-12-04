@@ -4060,7 +4060,7 @@ function invCalc() {
     const g = G[k] = G[k] || { key: k, broker: l.broker || '未指定', symbol: l.symbol, name: '', currency: l.currency || invCurOf(l.symbol), shares: 0, cost: 0, realized: 0, lots: [] };
     if (l.name && !g.name) g.name = l.name;
     g.lots.push(l);
-    if (l.type === '賣出') { const avg = g.shares ? g.cost / g.shares : 0; g.realized += l.shares * (l.price - avg); g.cost -= avg * l.shares; g.shares -= l.shares; }
+    if (l.type === '賣出') { const avg = g.shares ? g.cost / g.shares : 0; g.realized += l.shares * (l.price - avg) - (l.fee || 0) - (l.tax || 0); g.cost -= avg * l.shares; g.shares -= l.shares; }
     else if (l.type === 'RSU歸屬') { const n = l.shares - (l.withheld || 0); g.shares += n; g.cost += n * (l.fmv || 0); }
     else if (l.type === 'ESPP購買') { g.shares += l.shares; g.cost += l.shares * (l.fmv || l.price); }
     else { g.shares += l.shares; g.cost += l.shares * l.price; if (l.type === '持股' && !l.price) g.noCost = true; }
@@ -4258,6 +4258,61 @@ function openHolding(key) {
     catch (e) { busy(false); toast('儲存失敗：' + e.message, 4000); }
   };
 }
+/** 台股賣出：手續費 0.1425%（最低 20 元）、證交稅 股票 0.3%／ETF 0.1%；其他市場預設 0 */
+function sellCosts(sym, cur, gross) {
+  if (cur !== 'TWD' || !(gross > 0)) return { fee: 0, tax: 0 };
+  return { fee: Math.max(20, Math.floor(gross * 0.001425)), tax: Math.floor(gross * (/^00/.test(sym) ? 0.001 : 0.003)) };
+}
+/** 某次賣出當下的平均成本（只看同帳戶同代號、日期在這之前的交易） */
+function avgCostAt(sell) {
+  const t = today();
+  const lots = (S.inv.lots || []).filter(l => l.id !== sell.id && (l.broker || '') === (sell.broker || '') && l.symbol === sell.symbol && l.date <= sell.date && !(l.type === 'RSU歸屬' && l.date > t))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  let sh = 0, cost = 0, noCost = false;
+  lots.forEach(l => {
+    if (l.type === '賣出') { const avg = sh ? cost / sh : 0; cost -= avg * l.shares; sh -= l.shares; }
+    else if (l.type === 'RSU歸屬') { const n = l.shares - (l.withheld || 0); sh += n; cost += n * (l.fmv || 0); if (!l.fmv) noCost = true; }
+    else if (l.type === 'ESPP購買') { sh += l.shares; cost += l.shares * (l.fmv || l.price); }
+    else { sh += l.shares; cost += l.shares * l.price; if (l.type === '持股' && !l.price) noCost = true; }
+  });
+  return { avg: sh > 0 ? cost / sh : 0, noCost: noCost || !(sh > 0) };
+}
+/** 賣出的錢記進入帳帳戶：本金（不算收入）＋已實現損益（賺＝收入、賠＝支出），手續費與交易稅已扣掉 */
+function sellBreakdown(l) {
+  const gross = l.shares * l.price, net = gross - (l.fee || 0) - (l.tax || 0);
+  const { avg, noCost } = avgCostAt(l);
+  const cost = noCost ? net : avg * l.shares;
+  return { gross, net, cost, pl: noCost ? 0 : net - cost, noCost };
+}
+const accCurOf = a => a.currency === 'TWD' || accRegion(a) === 'tw' ? 'TWD' : (a.currency || 'JPY');
+async function syncSellTx(l) {
+  const idA = 'SLA' + l.id, idB = 'SLB' + l.id;
+  const del = async id => { if (S.txs.some(x => x.id === id)) await localDeleteTx(id); };
+  const acc = l.type === '賣出' && l.acct && accMap()[l.acct];
+  if (!acc) { await del(idA); await del(idB); return; }
+  const ac = accCurOf(acc);
+  const conv = v => l.currency === ac ? v : ac === 'JPY' && l.fx ? v * l.fx : invConv(v, l.currency, ac);
+  const rate = ac === 'TWD' ? ((S.rates[l.date] && S.rates[l.date].rate) || latestRate()) : 1;
+  const b = sellBreakdown(l);
+  const ic = cats('收入').find(c => /投資/.test(c.name)) || cats('收入').find(c => /其他/.test(c.name)) || cats('收入')[0];
+  const ec = cats('支出').find(c => /投資/.test(c.name)) || cats('支出').find(c => c.name === '其他') || cats('支出').slice(-1)[0];
+  const nm = l.name || l.symbol, cur0 = l.currency;
+  const sy = cur0 === 'TWD' ? 'NT$' : cur0 === 'USD' ? 'US$' : '¥', fm = v => sy + (Math.round(v * 100) / 100).toLocaleString();
+  const costs = [l.fee ? '手續費 ' + fm(l.fee) : '', l.tax ? '交易稅 ' + fm(l.tax) : ''].filter(Boolean).join('、');
+  const fx = l.currency !== ac ? `（${l.currency} ${+(b.net).toFixed(2)}）` : '';
+  const base = { date: l.date, currency: ac, rate, createdAt: Date.now(), store: l.broker || '', items: [], trip: '', source: '股票賣出', toAccount: '', account: l.acct };
+  const A = Math.round(conv(b.cost));
+  await localSaveTx(Object.assign({}, base, { id: idA, type: '收入', category: ic ? ic.name : '利息/投資', sub: '賣出本金', original: A, jpy: Math.round(A * rate), excl: '1',
+    note: `${nm} 賣出 ${l.shares} 股・本金（不算收入）${b.noCost ? '・沒有成本資料，不計損益' : ''}${fx}` }), S.txs.some(x => x.id === idA));
+  const P = Math.round(conv(Math.abs(b.pl)));
+  if (!P) { await del(idB); return; }
+  await localSaveTx(Object.assign({}, base, { id: idB, type: b.pl > 0 ? '收入' : '支出', category: b.pl > 0 ? (ic ? ic.name : '利息/投資') : (ec ? ec.name : '其他'), sub: b.pl > 0 ? '已實現獲利' : '投資損失',
+    original: P, jpy: Math.round(P * rate), excl: '0', note: `${nm} 賣出 ${l.shares} 股・已實現${b.pl > 0 ? '獲利' : '損失'}${costs ? '（已扣' + costs + '）' : ''}` }), S.txs.some(x => x.id === idB));
+}
+/** 同帳戶同代號的賣出都重算一次（前面的買入改了，平均成本就會變） */
+async function resyncSells(broker, symbol, skipId) {
+  for (const x of (S.inv.lots || []).filter(x => x.type === '賣出' && x.acct && x.id !== skipId && (x.broker || '') === (broker || '') && x.symbol === symbol)) await syncSellTx(x);
+}
 async function saveLot(l) {
   const lots = S.inv.lots = S.inv.lots || [];
   const i = lots.findIndex(x => x.id === l.id); if (i >= 0) lots[i] = l; else lots.push(l);
@@ -4265,7 +4320,7 @@ async function saveLot(l) {
 }
 function openLot(l, preset) {
   const isNew = !l || !l.id;
-  l = Object.assign({ type: (S.inv.lots || []).length ? '買入' : '持股', broker: '', symbol: '', name: '', currency: '', date: today(), shares: '', price: '', fmv: '', withheld: '', fx: '', note: '' }, l || {});
+  l = Object.assign({ type: (S.inv.lots || []).length ? '買入' : '持股', broker: '', symbol: '', name: '', currency: '', date: today(), shares: '', price: '', fmv: '', withheld: '', fx: '', note: '', fee: '', tax: '', acct: '' }, l || {});
   const brokers = brokerList();
   if (l.broker && !brokers.includes(l.broker)) brokers.push(l.broker);
   openSheet('detail', isNew ? '新增交易' : '編輯交易', `
@@ -4279,11 +4334,17 @@ function openLot(l, preset) {
       <div class="frow"><label id="lt-dateL">日期</label><input type="date" id="lt-date" value="${l.date}"></div>
       <div class="frow"><label id="lt-sharesL">股數</label><input id="lt-shares" inputmode="decimal" value="${l.shares}"></div>
       <div class="frow" id="lt-priceR"><label id="lt-priceL">成交價</label><input id="lt-price" inputmode="decimal" value="${l.price || ''}"></div>
+      <div id="lt-sellBox">
+        <div class="frow"><label>手續費</label><input id="lt-fee" inputmode="decimal" value="${l.fee || ''}" placeholder="自動計算"></div>
+        <div class="frow"><label>交易稅</label><input id="lt-tax" inputmode="decimal" value="${l.tax || ''}" placeholder="自動計算"></div>
+        <div class="frow"><label>入帳帳戶</label><select id="lt-acct"></select></div>
+      </div>
       <div class="frow" id="lt-fmvR"><label id="lt-fmvL">市價</label><input id="lt-fmv" inputmode="decimal" value="${l.fmv || ''}"></div>
       <div class="frow" id="lt-whR"><label>預扣股數</label><input id="lt-wh" inputmode="decimal" placeholder="為了繳稅被賣掉的股數" value="${l.withheld || ''}"></div>
       <div class="frow" id="lt-fxR"><label>匯率</label><input id="lt-fx" inputmode="decimal" placeholder="1 原幣＝? 日圓，空白會自動查" value="${l.fx || ''}"></div>
       <div class="frow"><label>備註</label><input id="lt-note" value="${esc(l.note)}" placeholder="手續費、Grant 編號…（選填）"></div>
     </div>
+    <div class="form-group hidden" id="lt-sellSum"></div>
     <div class="hint" id="lt-hint"></div>
     <button class="link hidden" id="lt-toSched" style="margin:6px 4px 0">未來還有好幾期？用「RSU 歸屬排程」一次建立 ›</button>
     <div style="display:flex;gap:10px;margin-top:12px">${!isNew ? `<button class="btn danger" id="lt-del">刪除</button>` : ''}<button class="btn" style="flex:1" id="lt-save">儲存</button></div>`);
@@ -4303,18 +4364,54 @@ function openLot(l, preset) {
     $('#lt-dateL').textContent = rsu ? '歸屬日' : espp ? '購買日' : hold ? '截至日期' : '日期';
     $('#lt-sharesL').textContent = rsu ? '歸屬股數' : hold ? '目前股數' : '股數';
     $('#lt-fxR').classList.toggle('hidden', $('#lt-cur').value === 'JPY' || hold);
-    $('#lt-hint').textContent = hold ? '直接輸入現在帳戶裡有幾股就好，不用補過去的交易。平均成本可以看券商 App 的庫存頁（RSU 可以填歸屬時的市價，或空白）。之後有買賣、新的歸屬再另外記。' : rsu ? '歸屬股數填總數（含預扣）。日期在未來的會列為「未歸屬」，到期後補上市價與預扣股數。' : espp ? '購買價是折扣後的價格；市價用來計算折扣利益與成本。' : type === '賣出' ? '賣出會用平均成本計算已實現損益。' : '';
+    $('#lt-sellBox').classList.toggle('hidden', type !== '賣出');
+    sellCalc();
+    $('#lt-hint').textContent = hold ? '直接輸入現在帳戶裡有幾股就好，不用補過去的交易。平均成本可以看券商 App 的庫存頁（RSU 可以填歸屬時的市價，或空白）。之後有買賣、新的歸屬再另外記。' : rsu ? '歸屬股數填總數（含預扣）。日期在未來的會列為「未歸屬」，到期後補上市價與預扣股數。' : espp ? '購買價是折扣後的價格；市價用來計算折扣利益與成本。' : type === '賣出' ? '賣出的錢會記進入帳帳戶：本金不算收入，只有扣掉手續費和稅之後的獲利算收入（賠錢算支出）。台股手續費以 0.1425%（最低 20 元）、證交稅以股票 0.3%／ETF 0.1% 自動計算，有折扣可以直接改。' : '';
   };
+  // ---- 賣出：手續費、交易稅、入帳帳戶 ----
+  const auto0 = sellCosts(l.symbol, l.currency, (Number(l.shares) || 0) * (Number(l.price) || 0));
+  let feeTouched = !!l.fee && l.fee !== auto0.fee, taxTouched = !!l.tax && l.tax !== auto0.tax;
+  const sellAccKey = 'kakeibo-sellAcct';
+  const accOpts = () => {
+    const cur = $('#lt-cur').value, bk = $('#lt-brokerSel').value;
+    let mem = {}; try { mem = JSON.parse(localStorage.getItem(sellAccKey) || '{}'); } catch (e) {}
+    const list = visibleAccounts().filter(a => a.type !== '信用卡' && a.type !== '貸款');
+    const sel = isNew && !$('#lt-acct').dataset.touched ? (mem[bk] || (cur === 'USD' ? '' : (list.find(a => accCurOf(a) === cur) || {}).name) || '') : ($('#lt-acct').value || l.acct || '');
+    $('#lt-acct').innerHTML = `<option value="">不記帳（只算損益）</option>` + list.map(a => `<option value="${esc(a.name)}" ${a.name === sel ? 'selected' : ''}>${esc(a.name)}${accCurOf(a) === 'TWD' ? '（台幣）' : ''}</option>`).join('')
+      + (sel && !list.some(a => a.name === sel) ? `<option selected value="${esc(sel)}">${esc(sel)}</option>` : '');
+  };
+  const sellCalc = () => {
+    const box = $('#lt-sellSum'); if (!box) return;
+    if (type !== '賣出') { box.classList.add('hidden'); return; }
+    const sym = normSym($('#lt-sym').value), cur = $('#lt-cur').value, sh = parseFloat($('#lt-shares').value) || 0, pr = parseFloat($('#lt-price').value) || 0;
+    const auto = sellCosts(sym, cur, sh * pr);
+    if (!feeTouched) $('#lt-fee').value = auto.fee || ''; if (!taxTouched) $('#lt-tax').value = auto.tax || '';
+    if (!(sh > 0 && pr > 0)) { box.classList.add('hidden'); return; }
+    const bsel = $('#lt-brokerSel').value;
+    const b = sellBreakdown({ id: l.id, broker: bsel === '__new' ? $('#lt-broker').value.trim() : bsel, symbol: sym, date: $('#lt-date').value || today(), shares: sh, price: pr, fee: parseFloat($('#lt-fee').value) || 0, tax: parseFloat($('#lt-tax').value) || 0 });
+    const m = v => (cur === 'TWD' ? 'NT$' : cur === 'USD' ? 'US$' : '¥') + (Math.round(v * 100) / 100).toLocaleString();
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="kv"><span>賣出金額</span><span class="num">${m(b.gross)}</span></div>
+      <div class="kv"><span>手續費＋交易稅</span><span class="num">−${m(b.gross - b.net)}</span></div>
+      <div class="kv"><span>實收（入帳）</span><span class="num">${m(b.net)}</span></div>
+      <div class="kv"><span>成本（不算收入）</span><span class="num">${b.noCost ? '沒有成本資料' : m(b.cost)}</span></div>
+      <div class="kv"><span>已實現損益</span><span class="num ${b.pl < 0 ? 'exp' : 'inc'}">${b.noCost ? '—' : (b.pl < 0 ? '−' : '+') + m(Math.abs(b.pl))}</span></div>`;
+  };
+  accOpts();
+  $('#lt-acct').onchange = () => { $('#lt-acct').dataset.touched = '1'; };
+  $('#lt-fee').oninput = () => { feeTouched = $('#lt-fee').value !== ''; sellCalc(); };
+  $('#lt-tax').oninput = () => { taxTouched = $('#lt-tax').value !== ''; sellCalc(); };
+  ['#lt-shares', '#lt-price', '#lt-date'].forEach(k => $(k).addEventListener('input', sellCalc));
   $$('#lt-type [data-lt]').forEach(b => b.onclick = () => {
     type = b.dataset.lt; upd();
     // RSU／ESPP 通常在 Fidelity 這類帳戶：新增時自動切過去
     if (isNew && /RSU|ESPP/.test(type)) { const f = $$('#lt-brokerSel option').find(o => /fidelity|schwab|e\*?trade|morgan/i.test(o.value)); if (f) { $('#lt-brokerSel').value = f.value; $('#lt-brokerNew').classList.add('hidden'); } }
   });
-  $('#lt-cur').onchange = upd;
+  $('#lt-cur').onchange = () => { upd(); accOpts(); };
   $('#lt-sym').onchange = () => { const s = normSym($('#lt-sym').value); $('#lt-sym').value = s; $('#lt-cur').value = invCurOf(s); const p = (S.inv.prices || {})[s]; $('#lt-name').placeholder = p && p.name ? p.name : '選填，會自動抓'; upd(); };
   upd();
   $('#lt-toSched').onclick = () => openRsuSched();
-  $('#lt-brokerSel').onchange = () => { const nw = $('#lt-brokerSel').value === '__new'; $('#lt-brokerNew').classList.toggle('hidden', !nw); if (nw) $('#lt-broker').focus(); };
+  $('#lt-brokerSel').onchange = () => { accOpts(); sellCalc(); const nw = $('#lt-brokerSel').value === '__new'; $('#lt-brokerNew').classList.toggle('hidden', !nw); if (nw) $('#lt-broker').focus(); };
   if (isNew && !preset) setTimeout(() => $('#lt-sym').focus(), 250);
   let saving = false;
   $('#lt-save').onclick = async () => {
@@ -4326,7 +4423,8 @@ function openLot(l, preset) {
     if (!(sh > 0)) return toast('請填股數');
     const n = { id: l.id || newId(), type, broker, symbol: sym, name: $('#lt-name').value.trim(), currency: cur, date: $('#lt-date').value || today(),
       shares: sh, price: type === 'RSU歸屬' ? 0 : parseFloat($('#lt-price').value) || 0, fmv: parseFloat($('#lt-fmv').value) || 0, withheld: parseFloat($('#lt-wh').value) || 0,
-      fx: parseFloat($('#lt-fx').value) || 0, note: $('#lt-note').value.trim() };
+      fx: parseFloat($('#lt-fx').value) || 0, note: $('#lt-note').value.trim(),
+      fee: type === '賣出' ? parseFloat($('#lt-fee').value) || 0 : 0, tax: type === '賣出' ? parseFloat($('#lt-tax').value) || 0 : 0, acct: type === '賣出' ? $('#lt-acct').value : '' };
     if (type !== 'RSU歸屬' && type !== '持股' && !n.price) return toast('請填' + $('#lt-priceL').textContent);
     // 同帳戶同代號已經有「目前持股」：改成更新那一筆，不要重複
     if (isNew && type === '持股') { const ex = (S.inv.lots || []).find(x => x.type === '持股' && x.broker === broker && x.symbol === sym); if (ex && confirm(`${broker} 已經有 ${sym} 的目前持股（${ex.shares} 股），要改成 ${sh} 股嗎？\n（取消＝另外再加一筆）`)) n.id = ex.id; }
@@ -4334,12 +4432,18 @@ function openLot(l, preset) {
     if (bsel === '__new' && !(S.prefs.brokers || []).some(x => x.name === broker)) await saveBrokers((S.prefs.brokers || []).concat([{ name: broker, note: '' }]));
     if (cur !== 'JPY' && !n.fx && n.date <= today() && canOnline()) { try { n.fx = (await api('rate', { date: n.date, currency: cur }, 15000)).rate; } catch (e) {} }
     const fresh = !(S.inv.prices || {})[sym];
-    await saveLot(n); closeSheet('detail'); renderInv(); renderSync(); toast(isNew ? '已新增' : '已更新');
+    await saveLot(n);
+    if (n.type === '賣出' && n.acct) { try { const mem = JSON.parse(localStorage.getItem(sellAccKey) || '{}'); mem[broker] = n.acct; localStorage.setItem(sellAccKey, JSON.stringify(mem)); } catch (e) {} }
+    await syncSellTx(n); await resyncSells(broker, sym, n.id);
+    if (!isNew && (l.broker !== broker || l.symbol !== sym)) await resyncSells(l.broker, l.symbol, n.id);
+    closeSheet('detail'); renderInv(); renderSync(); toast(isNew ? '已新增' : n.type === '賣出' && n.acct ? `已更新，${n.acct} 已入帳` : '已更新');
+    if (isNew && n.type === '賣出' && n.acct) toast(`已記進 ${n.acct}`, 2200);
     if (fresh) invLoad(true); else sync();
   };
   if (!isNew) $('#lt-del').onclick = async () => {
     if (!confirm('刪除這筆交易？')) return;
     S.inv.lots = (S.inv.lots || []).filter(x => x.id !== l.id); await persist('inv'); await DB.put('ops', { op: 'invDel', id: l.id });
+    await syncSellTx(Object.assign({}, l, { type: '' })); await resyncSells(l.broker, l.symbol, l.id);
     closeSheet('detail'); renderInv(); renderSync(); sync(); toast('已刪除');
   };
 }
@@ -4463,8 +4567,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.6.2';
+const APP_VER = '4.7';
 const CHANGELOG = [
+  ['4.7', '2026-12-04', ['股票賣出可以選「入帳帳戶」，存檔後自動記帳：本金不算收入，扣掉手續費和交易稅後的獲利算收入、賠錢算支出', '台股手續費（0.1425%，最低 20 元）和證交稅（股票 0.3%、ETF 0.1%）自動帶入，可以改', '已實現損益會扣掉手續費和交易稅（需更新 Code.gs）']],
   ['4.6.2', '2026-12-04', ['台股報價多一個來源（Yahoo）：證交所抓不到時改用它，0050、0056、00919 等 ETF 也有', '所有來源都失敗時保留上次的價格，不會變成空白（需更新 Code.gs）']],
   ['4.6.1', '2026-12-04', ['拿掉左上角的 IKURA 標誌', '明細點開改成收據的樣子：店名、日期、品項、合計，底下一樣可以直接改', '各區塊不再用外框，改用線條分隔；帳戶改成頂端一條粗線']],
   ['4.6', '2026-12-04', ['App 改名為「IKURAですか」，換上新圖示', '新的預設外觀「IKURA」：白底、深綠字、紅色重點，窄體大標題與大數字', '卡片改細框線、按鈕改膠囊形、分頁籤改紅色底線，AI 按鈕改紅色', '原本的深青配色移到 設定→外觀→深青，操作方式都沒變']],
