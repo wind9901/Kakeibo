@@ -3686,7 +3686,7 @@ function showDyn(title, html, back) {
   showPane('dyn', title, back);
 }
 // ---------- 外觀：主題、深淺色、液態玻璃（存在這台裝置）----------
-const THEMES = [['', '深青', '#0f4c5c', '#1e6d6e'], ['forest', '森林', '#2f5d3a', '#4a7c4f'], ['indigo', '夜藍', '#2c3e8f', '#4a5bb8'], ['rose', '玫瑰', '#9b3d5a', '#c0607c'], ['amber', '琥珀', '#8a5a1f', '#b07a35'], ['graphite', '石墨', '#2b2f33', '#565d64']];
+const THEMES = [['', 'IKURA', '#C2271D', '#1F3D33'], ['teal', '深青', '#0f4c5c', '#1e6d6e'], ['forest', '森林', '#2f5d3a', '#4a7c4f'], ['indigo', '夜藍', '#2c3e8f', '#4a5bb8'], ['rose', '玫瑰', '#9b3d5a', '#c0607c'], ['amber', '琥珀', '#8a5a1f', '#b07a35'], ['graphite', '石墨', '#2b2f33', '#565d64']];
 function getLook() { try { return Object.assign({ theme: '', mode: 'auto', glass: false, glassA: 45 }, JSON.parse(localStorage.getItem('kakeibo-look') || '{}')); } catch (e) { return { theme: '', mode: 'auto', glass: false, glassA: 45 }; } }
 function applyLook(l) {
   l = l || getLook();
@@ -3699,7 +3699,7 @@ function applyLook(l) {
   r.style.setProperty('--glass-blur', (12 + t * 0.18).toFixed(0) + 'px');
   // 狀態列顏色跟著深淺色
   const dark = l.mode === 'dark' || (l.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $$('meta[name=theme-color]').forEach(m => { m.removeAttribute('media'); m.content = dark ? '#0e1615' : '#f3f1ec'; });
+  $$('meta[name=theme-color]').forEach(m => { m.removeAttribute('media'); m.content = l.theme ? (dark ? '#0e1615' : '#f3f1ec') : (dark ? '#121614' : '#ffffff'); });
   if (typeof S !== 'undefined' && $('#tabbar') && $('#tabbar').children.length) renderDock();
 }
 function saveLook(patch) { const l = Object.assign(getLook(), patch); try { localStorage.setItem('kakeibo-look', JSON.stringify(l)); } catch (e) {} applyLook(l); renderLook(); if (S.page === 'car' || S.page === 'ana' || S.page === 'home') renderPage(); }
@@ -4453,8 +4453,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.5.3';
+const APP_VER = '4.6';
 const CHANGELOG = [
+  ['4.6', '2026-12-04', ['App 改名為「IKURAですか」，換上新圖示', '新的預設外觀「IKURA」：白底、深綠字、紅色重點，窄體大標題與大數字', '卡片改細框線、按鈕改膠囊形、分頁籤改紅色底線，AI 按鈕改紅色', '原本的深青配色移到 設定→外觀→深青，操作方式都沒變']],
   ['4.5.3', '2026-12-04', ['台幣的信用卡在日本刷：在日本區記帳時維持日幣，卡片的台幣餘額用帳單實際扣款或當天匯率換算']],
   ['4.5.2', '2026-12-04', ['PDF 帳單密碼可以記住多組（各家銀行不同），開檔時自動一個一個試；設定 → 其他 可以清除']],
   ['4.5.1', '2026-12-03', ['台新 Richart、國泰世華的信用卡電子帳單 PDF 直接匯入（不用 AI），有密碼的 PDF 會問一次密碼，可以選擇記在這台裝置']],
@@ -4530,7 +4531,7 @@ function bind() {
     if (S.page === 'car') return openEntry({ type: '支出', category: cats('支出').some(c => c.name === '汽車') ? '汽車' : undefined, sub: '加油' });
     aiMenu();
   };
-  $('#verLbl').textContent = 'AI 記帳 v' + APP_VER;
+  $('#verLbl').textContent = 'IKURAですか v' + APP_VER;
   updateFab();
   placeRecent(); try { matchMedia('(min-width: 700px)').addEventListener('change', placeRecent); } catch (e) {}
   bindHScroll();

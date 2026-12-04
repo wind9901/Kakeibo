@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1615" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="記帳">
+<meta name="apple-mobile-web-app-title" content="IKURA">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<title>記帳</title>
+<title>IKURAですか</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {
   --bg: #f3f1ec; --surface: #ffffff; --surface-2: #f6f4f0; --line: #e7e3db; --line-2: #d9d4ca;
@@ -64,6 +66,108 @@
 :root[data-theme="graphite"] { --brand: #2b2f33; --brand-2: #4a5056; --brand-ink: #2b2f33; --brand-soft: #e7e8ea; --hero-1: #2b2f33; --hero-2: #565d64; }
 @media (prefers-color-scheme: dark) { :root[data-theme="graphite"]:not([data-mode="light"]) { --brand: #b9c0c7; --brand-2: #959da5; --brand-ink: #dfe4e9; --brand-soft: #26292d; --hero-1: #33383d; --hero-2: #202326; } }
 :root[data-theme="graphite"][data-mode="dark"] { --brand: #b9c0c7; --brand-2: #959da5; --brand-ink: #dfe4e9; --brand-soft: #26292d; --hero-1: #33383d; --hero-2: #202326; }
+
+/* ===================== IKURA 主題（預設）：白底、深綠＋紅、窄體大標題 ===================== */
+:root:not([data-theme]) {
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f3f2ee; --line: #e7e6e1; --line-2: #d6d5cf;
+  --ink: #1f3d33; --ink-2: #66665f; --ink-3: #97968e; --text: #2a2a2a;
+  --brand: #1f3d33; --brand-2: #2c5246; --brand-ink: #1f3d33; --brand-soft: #eaf0ec;
+  --red: #c2271d; --red-soft: #fbe9e7;
+  --accent: #c2271d; --accent-soft: #fbe9e7; --accent-ink: #a01f17;
+  --income: #1f6b4f; --expense: #c2271d; --danger: #c2271d;
+  --hero-1: #1f3d33; --hero-2: #1f3d33;
+  --shadow: none; --shadow-lg: 0 -10px 40px rgba(31,61,51,.16);
+  --r-lg: 14px; --r: 12px; --r-sm: 10px;
+  --num: "Archivo", "Jost", system-ui, sans-serif;
+  --t1: #f6efe4; --t2: #e8efe9; --t3: #ecedf4; --t4: #f8e7e4; --t5: #e7eef2; --t6: #f1e9f1; --t7: #edf1e4; --t8: #f2ece4;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme]):not([data-mode="light"]) {
+  --bg: #121614; --surface: #181d1b; --surface-2: #1f2522; --line: #2a312d; --line-2: #39413c;
+  --ink: #e8eee9; --ink-2: #a5aea8; --ink-3: #78817b; --text: #e8eee9;
+  --brand: #e8eee9; --brand-2: #c9d4cd; --brand-ink: #cfe0d6; --brand-soft: #23302a;
+  --red: #e5483d; --red-soft: #3a1d1a; --accent: #e5483d; --accent-soft: #3a1d1a; --accent-ink: #f2948b;
+  --income: #6cc39b; --expense: #ef6a5e; --danger: #ef6a5e; --hero-1: #e8eee9; --hero-2: #e8eee9;
+  --t1: #2e2a22; --t2: #1f2c26; --t3: #24263a; --t4: #34211f; --t5: #1f2a33; --t6: #2e2330; --t7: #26301f; --t8: #2f2922; } }
+:root:not([data-theme])[data-mode="dark"] {
+  --bg: #121614; --surface: #181d1b; --surface-2: #1f2522; --line: #2a312d; --line-2: #39413c;
+  --ink: #e8eee9; --ink-2: #a5aea8; --ink-3: #78817b; --text: #e8eee9;
+  --brand: #e8eee9; --brand-2: #c9d4cd; --brand-ink: #cfe0d6; --brand-soft: #23302a;
+  --red: #e5483d; --red-soft: #3a1d1a; --accent: #e5483d; --accent-soft: #3a1d1a; --accent-ink: #f2948b;
+  --income: #6cc39b; --expense: #ef6a5e; --danger: #ef6a5e; --hero-1: #e8eee9; --hero-2: #e8eee9;
+  --t1: #2e2a22; --t2: #1f2c26; --t3: #24263a; --t4: #34211f; --t5: #1f2a33; --t6: #2e2330; --t7: #26301f; --t8: #2f2922; }
+html:not([data-theme]) body { font-family: "Jost", -apple-system, "Noto Sans TC", "PingFang TC", "Hiragino Sans", sans-serif; }
+html:not([data-theme]) .num { font-variation-settings: 'wdth' 75; font-weight: 700; letter-spacing: 0; }
+/* 標題：Archivo 窄體粗字＋句點 */
+html:not([data-theme]) .appbar { background: color-mix(in srgb, var(--bg) 92%, transparent); border-bottom: 1px solid transparent; }
+html:not([data-theme]) .appbar h1 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 34px; line-height: .95; letter-spacing: -.005em; color: var(--ink); }
+html:not([data-theme]) .appbar h1::after { content: "."; }
+html:not([data-theme]) .sec-h h2, html:not([data-theme]) .card h3 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; color: var(--ink); letter-spacing: 0; }
+html:not([data-theme]) .sec-h h2 { font-size: 24px; }
+html:not([data-theme]) .sec-h h2::after { content: "."; }
+html:not([data-theme]) .card h3 { font-size: 19px; }
+html:not([data-theme]) .sec-h a, html:not([data-theme]) .link { color: var(--ink); font-weight: 500; border-bottom: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); }
+/* 品牌：紅色橢圓 */
+.brand-logo { display: none; }
+html:not([data-theme]) .brand-logo { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 9px; margin-right: 8px; border-radius: 50%;
+  background: var(--red); color: #fff; font-family: "Archivo", sans-serif; font-variation-settings: 'wdth' 75; font-weight: 800; font-size: 11px; letter-spacing: .06em; vertical-align: 1px; }
+html:not([data-theme]) .brand-logo::after { content: ""; position: absolute; inset: -3px 1px -3px -2px; border: 1px solid var(--red); border-radius: 50%; transform: rotate(-7deg); }
+/* 首頁大數字：不用色塊，直接用大字 */
+html:not([data-theme]) .hero { background: none; color: var(--ink); box-shadow: none; border-radius: 0; padding: 4px 2px 6px; }
+html:not([data-theme]) .hero::before, html:not([data-theme]) .hero::after { display: none; }
+html:not([data-theme]) .hero .lbl { opacity: 1; color: var(--ink-2); font-size: 13.5px; align-items: center; }
+html:not([data-theme]) .hero .big { font-family: "Archivo", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 84px; line-height: .9; letter-spacing: -.01em; margin: 8px 0 14px; color: var(--ink); }
+html:not([data-theme]) .hero .big::after { content: "."; }
+html:not([data-theme]) .hero .big small { font-size: 44px; opacity: 1; margin-right: 2px; }
+html:not([data-theme]) .hero .trio { background: none; border-radius: 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
+html:not([data-theme]) .hero .trio div { opacity: 1; color: var(--ink-2); font-size: 12.5px; }
+html:not([data-theme]) .hero .trio b { color: var(--ink); font-size: 18px; }
+html:not([data-theme]) .hero .cmp { background: none; border: 1px solid var(--line-2); color: var(--ink); }
+html:not([data-theme]) .hero .inv-cur { background: var(--surface-2); }
+html:not([data-theme]) .hero .inv-cur button { color: var(--ink-2); }
+html:not([data-theme]) .hero .inv-cur button.on { background: var(--ink); color: var(--bg); }
+html:not([data-theme]) .inv-upd { color: var(--ink-2); opacity: 1; }
+html:not([data-theme]) .inv-upd button { background: none; border: 1px solid var(--ink); color: var(--ink); }
+html.reg-tw:not([data-theme]) .hero { background: none; }
+html.reg-tw:not([data-theme]) .hero .big { color: var(--red); }
+/* 卡片：拿掉陰影，改細框線 */
+html:not([data-theme]) .card, html:not([data-theme]) .form-group, html:not([data-theme]) .tx-group, html:not([data-theme]) .acc-card,
+html:not([data-theme]) .search-bar, html:not([data-theme]) .store-item { box-shadow: none; border: 1px solid var(--line); }
+html:not([data-theme]) .card .card, html:not([data-theme]) .form-group .form-group, html:not([data-theme]) .tx-group .tx-group { border: 0; }
+html:not([data-theme]) .tx-group { border-width: 1px 0; border-radius: 0; background: transparent; }
+html:not([data-theme]) .tx { padding-left: 4px; padding-right: 4px; }
+html:not([data-theme]) .tx .mid b { font-weight: 500; color: var(--ink); }
+html:not([data-theme]) .tx .amt { color: var(--ink); }
+html:not([data-theme]) .acc-card .b { font-family: "Archivo", sans-serif; font-variation-settings: 'wdth' 70; font-weight: 800; font-size: 20px; white-space: nowrap; }
+html.reg-tw:not([data-theme]) .reg-seg button.on { background: none; color: var(--red); }
+html:not([data-theme]) .acc-card .n { color: var(--ink); }
+/* 快捷鍵：細框圓 */
+html:not([data-theme]) .quick .q { background: var(--surface); border: 1px solid var(--line-2); box-shadow: none; color: var(--ink); border-radius: 50%; }
+html:not([data-theme]) .quick .q.prim { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 10px 22px -10px var(--red); }
+html:not([data-theme]) .quick button { font-weight: 500; }
+/* 按鈕：膠囊、深綠實心或細框 */
+html:not([data-theme]) .btn { border-radius: 28px; background: var(--ink); color: var(--bg); box-shadow: none; font-weight: 600; }
+html:not([data-theme]) .btn.sec { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
+html:not([data-theme]) .btn.danger { background: transparent; color: var(--red); border: 1px solid var(--red); }
+html:not([data-theme]) .mini-btn { border-radius: 99px; }
+html:not([data-theme]) .chip { font-weight: 500; color: var(--ink); border-color: var(--line-2); }
+html:not([data-theme]) .chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+html:not([data-theme]) .seg { background: transparent; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; gap: 14px; }
+html:not([data-theme]) .seg button { border-radius: 0; padding: 9px 2px; flex: none; color: var(--ink-2); font-weight: 500; }
+html:not([data-theme]) .seg button.on { background: none; box-shadow: inset 0 -2px 0 var(--red); color: var(--ink); }
+html:not([data-theme]) .reg-seg { background: none; box-shadow: none; padding: 0; gap: 10px; }
+html:not([data-theme]) .reg-seg button { padding: 3px 0; border-radius: 0; font-weight: 500; color: var(--ink-3); }
+html:not([data-theme]) .reg-seg button.on { background: none; color: var(--ink); box-shadow: inset 0 -1.5px 0 var(--red); }
+html:not([data-theme]) .icon-btn { box-shadow: none; border: 1px solid var(--line); }
+html:not([data-theme]) .pill { box-shadow: none; border: 1px solid var(--line); }
+/* 底部 dock 與 AI 按鈕 */
+html:not([data-theme]) .tabbar { background: color-mix(in srgb, var(--bg) 94%, transparent); border: 1px solid var(--line); border-radius: 33px; box-shadow: 0 14px 34px -18px rgba(31,61,51,.35); }
+html:not([data-theme]) .tabbar button { font-weight: 500; font-size: 11px; color: var(--ink-3); }
+html:not([data-theme]) .tabbar button.on { color: var(--ink); }
+html:not([data-theme]) .tabbar button.on svg.i { color: var(--red); }
+html:not([data-theme]) .ai-fab { background: var(--red); color: #fff; box-shadow: 0 14px 30px -12px var(--red); }
+html:not([data-theme]) .sheet { border-radius: 22px 22px 0 0; }
+html:not([data-theme]) .sheet-h h2 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 24px; }
+html:not([data-theme]) .exp { color: var(--red); }
 /* ===== 液態玻璃（設定 → 外觀，可調透明度）===== */
 html.glass body { background: var(--bg); }
 html.glass body::before { content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
@@ -740,7 +844,7 @@ details.more summary { cursor: pointer; padding: 12px 16px; font-weight: 650; fo
 }
 /* ===== 帳戶明細抽屜（左側滑入）===== */
 .drawer { position: fixed; top: 0; bottom: 0; left: 0; width: 100%; z-index: 56; background: var(--bg); display: flex; flex-direction: column;
-  transform: translateX(-102%); transition: transform .32s cubic-bezier(.2,.8,.2,1); box-shadow: 12px 0 40px rgba(0,0,0,.18); padding-top: env(safe-area-inset-top); }
+  transform: translateX(calc(-100% - 60px)); transition: transform .32s cubic-bezier(.2,.8,.2,1); box-shadow: 12px 0 40px rgba(0,0,0,.18); padding-top: env(safe-area-inset-top); }
 .drawer.on { transform: none; }
 #scrim-acc, #scrim-drill { z-index: 55; }
 /* 可點擊的統計列（分析細項） */
@@ -878,7 +982,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 </head>
 <body>
 <aside class="sidebar" id="sidebar">
-  <div class="brand"><img src="icon-192.png" alt=""><div><b>AI 記帳</b><small id="sideSub">日圓・台幣</small></div></div>
+  <div class="brand"><img src="icon-192.png" alt=""><div><b>IKURAですか</b><small id="sideSub">日圓・台幣</small></div></div>
   <button class="btn side-new" data-act="new"><span data-icon="plus"></span>記一筆<kbd>N</kbd></button>
   <button class="side-scan" data-act="scan"><span data-icon="camera"></span><span class="scan-lbl">AI 辨識</span><kbd>R</kbd></button>
   <nav class="side-nav">
@@ -897,7 +1001,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 
 <header class="appbar">
   <div>
-    <div class="sub" id="hdrSub"></div>
+    <div class="sub"><span class="brand-logo">IKURA</span><span id="hdrSub"></span></div>
     <div class="title-row"><h1 id="hdrTitle">首頁</h1><div class="reg-seg" id="regSeg" role="group" aria-label="地區"><button data-reg="jp" class="on">日本</button><button data-reg="tw">台灣</button></div></div>
   </div>
   <div class="acts">
@@ -1176,7 +1280,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
     <aside class="set-nav">
       <div class="set-nav-h"><h2>設定</h2><button class="x set-x" data-close="set" data-icon="x"></button></div>
       <div class="set-nav-b"><div class="set-group"><button class="set-item" data-pane="conn"><i style="background:#34c759" data-icon="cloud"></i><span class="lbl">連線與同步</span><span class="v" id="nv-conn"></span><span class="chev">›</span></button><button class="set-item" data-pane="ai"><i style="background:#5e5ce6" data-icon="sparkles"></i><span class="lbl">AI 辨識</span><span class="v" id="nv-ai"></span><span class="chev">›</span></button></div><div class="set-group"><button class="set-item" data-pane="acc"><i style="background:#0a84ff" data-icon="bank"></i><span class="lbl">帳戶</span><span class="v" id="nv-acc"></span><span class="chev">›</span></button><button class="set-item" data-pane="cat"><i style="background:#ff9f0a" data-icon="tag"></i><span class="lbl">記帳分類</span><span class="v" id="nv-cat"></span><span class="chev">›</span></button><button class="set-item" data-pane="period"><i style="background:#ff375f" data-icon="calendar"></i><span class="lbl">記帳區間</span><span class="v" id="nv-period"></span><span class="chev">›</span></button><button class="set-item" data-pane="brokers"><i style="background:#0a84ff" data-icon="trend"></i><span class="lbl">股票帳戶</span><span class="v" id="nv-brokers"></span><span class="chev">›</span></button><button class="set-item" data-pane="look"><i style="background:#af52de" data-icon="sparkles"></i><span class="lbl">外觀</span><span class="v" id="nv-look"></span><span class="chev">›</span></button></div><div class="set-group"><button class="set-item" data-pane="import"><i style="background:#30b0c7" data-icon="download"></i><span class="lbl">匯入資料</span><span class="v" id="nv-import"></span><span class="chev">›</span></button><button class="set-item" data-pane="offline"><i style="background:#8e8e93" data-icon="cloudOff"></i><span class="lbl">離線</span><span class="v" id="nv-offline"></span><span class="chev">›</span></button><button class="set-item" data-pane="log"><i style="background:#32ade6" data-icon="history"></i><span class="lbl">版本更新紀錄</span><span class="v" id="nv-log"></span><span class="chev">›</span></button><button class="set-item" data-pane="about"><i style="background:#64748b" data-icon="info"></i><span class="lbl">其他</span><span class="v" id="nv-about"></span><span class="chev">›</span></button></div>
-        <div class="hint" style="text-align:center;margin:18px 0 0" id="verLbl">AI 記帳</div>
+        <div class="hint" style="text-align:center;margin:18px 0 0" id="verLbl">IKURAですか</div>
       </div>
     </aside>
     <section class="set-main">
