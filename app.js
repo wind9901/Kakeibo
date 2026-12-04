@@ -26,6 +26,7 @@ const ICONS = {
   chevL: 'M15 18l-6-6 6-6', chevR: 'M9 6l6 6-6 6',
   x: 'M6 6l12 12M18 6 6 18',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   check: 'M5 12l5 5L20 7',
   store: 'M4 10v10h16V10M3 4h18l-1 6H4zM9 20v-6h6v6',
   car: 'M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 17H3v-4l2.2-5.2A1.5 1.5 0 0 1 6.6 7h10.8a1.5 1.5 0 0 1 1.4.8L21 13v4h-2M9 17h6M3 13h18',
@@ -704,11 +705,11 @@ function renderHome() {
 
   let banner = '';
   if (!S.conn.url) banner += `<button class="banner" id="bn-conn"><span class="em">${icon('link')}</span><span>尚未連線 Google 試算表，資料暫存在手機。點此設定</span></button>`;
-  if (S.drafts.length) banner += `<button class="banner" id="bn-draft"><span class="em">${icon('receipt')}</span><span>${S.drafts.length} 張收據已辨識完成，點此確認並儲存</span></button>`;
+  if (S.drafts.length) banner += `<button class="banner" id="bn-draft"><span class="em">${icon('clock')}</span><span>待確認 ${S.drafts.length} 件（辨識完還沒儲存），點此確認</span></button>`;
   if (S.photos) banner += `<div class="banner"><span class="em">${icon('cloudOff')}</span><span>${S.photos} 張收據等待連線後辨識</span></div>`;
   $('#draftBanner').innerHTML = banner;
   if ($('#bn-conn')) $('#bn-conn').onclick = () => openSettings();
-  if ($('#bn-draft')) $('#bn-draft').onclick = () => { if (S.drafts.length > 1) { S.multi = { ids: S.drafts.map(d => d.id), errs: [] }; openMulti(); } else openDraft(S.drafts[0]); };
+  if ($('#bn-draft')) $('#bn-draft').onclick = () => { S.multi = { ids: S.drafts.map(d => d.id), errs: [], pending: true }; openMulti(); };
 
   const vis = new Set(visibleAccounts().filter(a => accRegion(a) === REG()).map(a => a.name));
   const shown = b.list.filter(a => vis.has(a.name));
@@ -1587,6 +1588,7 @@ function matchReceiptAccount(r) {
 function receiptAccount(r) { return matchReceiptAccount(r).name; }
 function fillReceipt(r, draftId) {
   E.draftId = draftId || null; E.source = '收據AI';
+  $('#e-later').classList.toggle('hidden', !E.draftId);
   setType('支出');
   E.category = r.category; renderCats();
   { const m = matchReceiptAccount(r); if (m.name) $('#e-acc').value = m.name; E.accWhy = m.why; }
@@ -1964,23 +1966,32 @@ function openMulti() {
     return `<div class="mr"><input type="checkbox" checked data-mc="${d.id}" ${acc && r.total > 0 ? '' : 'disabled'}>
       <div class="ico" style="background:${hashTint(cat)}">${catInfo('支出', cat).icon}</div>
       <div class="nm" data-mo="${d.id}"><b>${esc(r.store || '（未辨識店名）')}</b><small>${r.date ? fmtMD(r.date) : '日期待確認'}・${esc(cat)}${pl ? `・拆成 ${pl.length} 筆` : ''}・${acc ? esc(acc) : '<span class="exp">請選帳戶</span>'}</small></div>
-      <div class="v num">${r.total > 0 ? money(r.total, r.currency || 'JPY') : '<span class="exp">金額?</span>'}<small>${(r.items || []).length} 項</small></div></div>`;
+      <div class="v num">${r.total > 0 ? money(r.total, r.currency || 'JPY') : '<span class="exp">金額?</span>'}<small>${(r.items || []).length} 項</small></div>
+      <button class="mr-del" data-mdel="${d.id}" aria-label="刪除這張">${icon('trash')}</button></div>`;
   };
-  let h = `<div class="hint" style="margin:4px 4px 12px">每張收據各記成一筆（品項分屬不同分類時會再拆開）。點店名可以先打開修改再儲存。</div>
+  let h = !recs.length ? '' : `<div class="hint" style="margin:4px 4px 12px">每張收據各記成一筆（品項分屬不同分類時會再拆開）。點店名可以先打開修改再儲存，右邊垃圾桶可以刪掉不要的。</div>
     <div class="form-group"><div class="frow"><label>付款帳戶</label><select id="mr-acc"><option value="">每張自動判斷</option>${visibleAccounts().map(a => `<option value="${esc(a.name)}" ${a.name === S.pickAcc ? 'selected' : ''}>全部記到 ${esc(a.name)}</option>`).join('')}</select></div></div>`;
   if (recs.length) h += `<div class="form-group">${recs.map(row).join('')}</div>`;
-  if (lists.length) h += `<div class="set-h">明細清單（逐張確認）</div><div class="form-group">${lists.map(d => `<button class="store-item" data-mo="${d.id}"><div class="ico">${icon(d.result.listType === 'ic_card' ? 'train' : 'doc')}</div><div><b>${d.result.listType === 'ic_card' ? 'IC 卡履歷' : d.result.listType === 'card' ? '信用卡明細' : '明細清單'}</b><small>${(d.result.transactions || []).length} 筆・點此確認匯入</small></div></button>`).join('')}</div>`;
+  if (lists.length) h += `<div class="set-h">明細清單（逐張確認）</div><div class="form-group">${lists.map(d => `<div class="mr-list"><button class="store-item" data-mo="${d.id}"><div class="ico">${icon(d.result.listType === 'ic_card' ? 'train' : 'doc')}</div><div><b>${esc(d.result.accountName || (d.result.listType === 'ic_card' ? 'IC 卡履歷' : d.result.listType === 'card' ? '信用卡明細' : d.result.listType === 'bank' ? '銀行明細' : '明細清單'))}</b><small>${(d.result.transactions || []).length} 筆・${fmtMD(new Date(d.created).toISOString().slice(0, 10))} 辨識・點此確認</small></div></button><button class="mr-del" data-mdel="${d.id}" aria-label="刪除">${icon('trash')}</button></div>`).join('')}</div>`;
   if (errs.length) h += `<div class="set-h">無法辨識</div><div class="form-group">${errs.map(e => `<div class="mr err" style="grid-template-columns:38px 1fr"><div class="ico" style="background:var(--expense-soft, var(--surface-2))">${icon('alert')}</div><div class="nm"><b>${esc(e.name)}</b><small>${esc(e.msg)}</small></div></div>`).join('')}</div>`;
   if (recs.length) h += `<button class="btn" id="mr-save">${icon('check')}儲存勾選的收據</button>`;
-  h += `<button class="btn sec" id="mr-later" style="margin-top:8px">稍後再確認</button>`;
+  h += `<button class="btn sec" id="mr-later" style="margin-top:8px">${icon('clock')}稍後確認</button>`;
   closeSheet('detail');
-  openSheet('detail', `多張收據（${recs.length + lists.length} 張）`, h);
+  openSheet('detail', S.multi.pending ? `待確認（${recs.length + lists.length}）` : `多張收據（${recs.length + lists.length} 張）`, h);
   const upd = () => { const c = $$('#d-body [data-mc]:checked').length; if ($('#mr-save')) { $('#mr-save').disabled = !c; $('#mr-save').lastChild.textContent = `儲存勾選的 ${c} 張收據`; } };
   $$('#d-body [data-mc]').forEach(x => x.onchange = upd); upd();
-  $('#mr-acc').onchange = () => { S.pickAcc = $('#mr-acc').value; const y = $('#d-body').scrollTop; openMulti(); $('#d-body').scrollTop = y; };
+  if ($('#mr-acc')) $('#mr-acc').onchange = () => { S.pickAcc = $('#mr-acc').value; const y = $('#d-body').scrollTop; openMulti(); $('#d-body').scrollTop = y; };
   $$('#d-body [data-mo]').forEach(b => b.onclick = () => { const d = S.drafts.find(x => x.id === b.dataset.mo); closeSheet('detail'); if (d) openDraft(d); });
   if ($('#mr-save')) $('#mr-save').onclick = saveMulti;
-  $('#mr-later').onclick = () => { S.multi.errs = []; closeSheet('detail'); };
+  $$('#d-body [data-mdel]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    if (!confirm('刪除這筆辨識結果？（不會影響已記的帳）')) return;
+    const y = $('#d-body').scrollTop;
+    await dropDraft(b.dataset.mdel);
+    S.multi.ids = S.multi.ids.filter(x => x !== b.dataset.mdel);
+    if (multiLeft().length || (S.multi.errs || []).length) { openMulti(); $('#d-body').scrollTop = y; } else { closeSheet('detail'); S.multi = null; toast('待確認都處理完了'); }
+  });
+  $('#mr-later').onclick = () => { S.multi.errs = []; draftLater(); };
 }
 async function saveMulti() {
   const ids = $$('#d-body [data-mc]:checked').map(x => x.dataset.mc);
@@ -2072,10 +2083,13 @@ async function handleReceiptFile(f, more) {
     clearInterval(tick);
     b64 = null; extra = null; busy(false);
     if (more.length && !(r.imagesUsed > 1)) setTimeout(() => toast('後端還是舊版，只辨識了第一張。請更新 Code.gs 才能合併長收據', 5000), 600);
-    if (r.docType === 'list' && (r.listType === 'card' || r.listType === 'bank')) { closeSheet('entry'); openReconcile(r.transactions, r); }
-    else if (r.docType === 'list') { closeSheet('entry'); openBatch(r); }
-    else if (!$('#sh-entry').classList.contains('on')) openEntry({ receipt: r });
-    else fillReceipt(r);
+    const entryOpen = $('#sh-entry').classList.contains('on') && r.docType !== 'list';
+    if (entryOpen) return fillReceipt(r);
+    // 先存成「待確認」，沒確認就關掉也不會不見
+    const did = await saveDraft(r, f.name);
+    if (r.docType === 'list' && (r.listType === 'card' || r.listType === 'bank')) { closeSheet('entry'); openReconcile(r.transactions, Object.assign({}, r, { draftId: did })); }
+    else if (r.docType === 'list') { closeSheet('entry'); openBatch(r, did); }
+    else openEntry({ receipt: r, draftId: did });
   } catch (err) {
     clearInterval(tick);
     busy(false);
@@ -2107,7 +2121,15 @@ async function processPhotoQueue() {
     }
   } finally { processing = false; await reload(); renderPage(); }
 }
-function openDraft(d) { if (!d) return; if (d.result && d.result.docType === 'list' && /card|bank/.test(d.result.listType)) { DB.del('drafts', d.id).then(reload); openReconcile(d.result.transactions, d.result); } else if (d.result && d.result.docType === 'list') openBatch(d.result, d.id); else openEntry({ receipt: d.result, draftId: d.id }); }
+async function saveDraft(r, name) {
+  const id = newId() + '-d';
+  await DB.put('drafts', { id, result: r, created: Date.now(), name: name || '' });
+  await reload(); renderPage();
+  return id;
+}
+async function dropDraft(id) { if (!id) return; await DB.del('drafts', id); await reload(); renderPage(); }
+function draftLater(also) { closeSheet('detail'); closeSheet('entry'); if (also) closeSheet(also); renderPage(); toast('已暫存到「待確認」，之後在首頁上方點開處理', 3000); }
+function openDraft(d) { if (!d) return; if (d.result && d.result.docType === 'list' && /card|bank/.test(d.result.listType)) { openReconcile(JSON.parse(JSON.stringify(d.result.transactions || [])), Object.assign({}, d.result, { draftId: d.id })); } else if (d.result && d.result.docType === 'list') openBatch(d.result, d.id); else openEntry({ receipt: d.result, draftId: d.id }); }
 
 // ---------- 店家查詢 ----------
 function openStoreSearch() {
@@ -3190,7 +3212,7 @@ function openReconcile(rows, info) {
     const ranked = cards.map(a => [a.name, score(a.name)]).sort((x, y) => y[1] - x[1]);
     pick = ranked.length && ranked[0][1] > 0 ? ranked[0][0] : ((cards.find(a => a.type === '信用卡') || cards[0] || visibleAccounts()[0]) || {}).name;
   }
-  S.rec = { rows, info, acc: pick, mode: 'missing' };
+  S.rec = { rows, info, acc: pick, mode: 'missing', draftId: info.draftId || null };
   S.recTarget = null;
   rows.forEach(r => { r.act = null; });
   renderReconcile();
@@ -3224,7 +3246,7 @@ function renderReconcile() {
     ${CUR === 'TWD' ? `<div class="hint" style="margin:0 6px 10px">在日本刷台灣卡（例如 Richart）已經在日本那邊記過的，會自動對上不重複新增，並補上實際扣的台幣。</div>` : ''}
     ${sec('missing', '漏記：明細有、紀錄沒有')}${sec('near', '金額不同')}${sec('match', '已記錄')}
     ${res.extras.length ? `<div class="set-h">紀錄有、明細沒有（${res.extras.length}）</div><div class="hint" style="margin:-4px 6px 8px">可能還沒請款、記錯卡片，或是現金付款。點開可以修改。</div><div class="tx-group">${res.extras.map(txRow).join('')}</div>` : ''}
-    <div class="rec-foot"><button class="btn" id="rc-go" ${R.mode === 'view' || !(nAdd + nFix) ? 'disabled' : ''}>${icon('check')}${R.mode === 'view' ? '只檢視，不寫入' : !(nAdd + nFix) ? '全部都已記錄，不需處理' : `執行：新增 ${nAdd} 筆${nFix ? `・更新 ${nFix} 筆` : ''}`}</button></div>`);
+    <div class="rec-foot"><button class="btn sec rc-later" id="rc-later" type="button">${icon('clock')}稍後確認</button><button class="btn" id="rc-go" ${R.mode === 'view' || !(nAdd + nFix) ? 'disabled' : ''}>${icon('check')}${R.mode === 'view' ? '只檢視，不寫入' : !(nAdd + nFix) ? '全部都已記錄，不需處理' : `執行：新增 ${nAdd} 筆${nFix ? `・更新 ${nFix} 筆` : ''}`}</button></div>`);
   const root = $('#acc-body');
   bindTx(root);
   $('#rc-acc').onchange = e => { R.acc = e.target.value; rows.forEach(r => r._touched = false); renderReconcile(); };
@@ -3232,6 +3254,10 @@ function renderReconcile() {
   $$('[data-ra]', root).forEach(x => x.onchange = () => { const r = rows[Number(x.dataset.ra)]; r.act = x.value; r._touched = true; const sc = root.scrollTop; renderReconcile(); $('#acc-body').scrollTop = sc; });
   $$('[data-rc]', root).forEach(x => x.onchange = () => { rows[Number(x.dataset.rc)].category = x.value; });
   $('#rc-go').onclick = runReconcile;
+  $('#rc-later').onclick = async () => {
+    if (!R.draftId) R.draftId = await saveDraft(Object.assign({}, R.info, { docType: 'list', listType: /bank/.test(R.info.listType) ? 'bank' : 'card', transactions: R.rows.map(x => { const y = Object.assign({}, x); delete y.act; delete y.status; delete y.tx; delete y.cands; return y; }) }), R.info.fromLabel || '');
+    draftLater('acc');
+  };
 }
 async function runReconcile() {
   const R = S.rec, rows = R.rows, acc = R.acc, CUR = R.info.currency === 'TWD' ? 'TWD' : 'JPY';
@@ -3271,6 +3297,7 @@ async function runReconcile() {
   }
   busy(false);
   toast(`✓ 完成：寫入 ${n} 筆${skipped ? `（${skipped} 筆先前已補過）` : ''}`, 3500);
+  if (R.draftId) { await dropDraft(R.draftId); R.draftId = null; }
   renderPage(); renderSync(); sync();
   renderReconcile();
 }
@@ -3375,6 +3402,7 @@ function renderBatch() {
       </div>`;
     }).join('')}</div>
     <button class="btn" id="bt-go">${icon('check')}匯入勾選的紀錄</button>
+    <button class="btn sec" id="bt-later" style="margin-top:8px">${icon('clock')}稍後確認</button>
     <div class="hint" style="margin-top:10px">同一張截圖重複匯入不會產生重複資料。「可能已記過」是指這個帳戶在同一天已有相同金額的紀錄，預設不勾選。</div>`);
   $('#bt-acc').onchange = e => { S.batch.target = e.target.value; renderBatch(); };
   if ($('#bt-src')) $('#bt-src').onchange = e => { S.batch.src = e.target.value; };
@@ -3407,6 +3435,7 @@ function renderBatch() {
     };
   }
   $('#bt-go').onclick = runBatch;
+  $('#bt-later').onclick = async () => { if (!S.batch.draftId) S.batch.draftId = await saveDraft(S.batch.r, S.batch.r.fromLabel || ''); draftLater(); };
 }
 async function runBatch() {
   const { r, draftId } = S.batch, target = S.batch.target, src = $('#bt-src') ? $('#bt-src').value : S.batch.src;
@@ -4617,8 +4646,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.8';
+const APP_VER = '4.9';
 const CHANGELOG = [
+  ['4.9', '2026-12-04', ['新增「稍後確認」：AI 辨識完的收據、信用卡／銀行明細、IC 卡履歷，來不及確認可以先暫存', '暫存的會顯示在首頁上方「待確認 N 件」，點開可以逐筆確認或刪除', '辨識完直接關掉也不會不見，會自動留在待確認']],
   ['4.8', '2026-12-04', ['拍收據可以連拍：拍完按「再拍一張」繼續，最後一起辨識', '多張照片可選「每張各記一筆」或「同一張長收據」（合併成一筆，需更新 Code.gs）']],
   ['4.7.1', '2026-12-04', ['電腦橫向畫面：「記一筆」和「AI 辨識」合併成同一顆按鈕，左邊手動記帳、右邊紅色相機是 AI 辨識（快捷鍵 N／R 不變）']],
   ['4.7', '2026-12-04', ['股票賣出可以選「入帳帳戶」，存檔後自動記帳：本金不算收入，扣掉手續費和交易稅後的獲利算收入、賠錢算支出', '台股手續費（0.1425%，最低 20 元）和證交稅（股票 0.3%、ETF 0.1%）自動帶入，可以改', '已實現損益會扣掉手續費和交易稅（需更新 Code.gs）']],
@@ -4810,6 +4840,7 @@ function bind() {
   });
   $('#e-addItem').onclick = () => addItemRow();
   $('#e-save').onclick = saveEntry;
+  $('#e-later').onclick = () => draftLater();
   $('#e-del').onclick = async () => {
     if (!E.editId || !confirm('確定刪除這筆紀錄？')) return;
     await localDeleteTx(E.editId); closeSheet('entry'); S.selTx = null; renderPage(); renderSync(); toast('已刪除'); sync();

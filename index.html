@@ -182,6 +182,17 @@ html:not([data-theme]) .exp { color: var(--red); }
 .shot.add svg.i { width: 24px; height: 24px; }
 .shot-mode { margin-bottom: 8px; }
 .shot-mode button { flex: 1; }
+/* ===== 待確認 ===== */
+.mr { position: relative; }
+.mr .mr-del, .mr-list .mr-del { flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--ink-3); border-radius: 50%; display: grid; place-items: center; }
+.mr .mr-del:active, .mr-list .mr-del:active { background: var(--surface-2); color: var(--danger); }
+.mr .mr-del svg.i, .mr-list .mr-del svg.i { width: 17px; height: 17px; }
+.mr-list { display: flex; align-items: center; }
+.mr-list .store-item { flex: 1; min-width: 0; }
+.rec-foot { display: flex; gap: 8px; align-items: stretch; }
+.rec-foot #rc-go { flex: 1; width: auto; min-width: 0; }
+.rec-foot .rc-later, .sheet-f #e-later { flex: none; width: auto; padding-left: 14px; padding-right: 16px; white-space: nowrap; }
+.sheet-f #e-save { white-space: nowrap; }
 /* ===== 明細：收據樣式 ===== */
 .rcpt-wrap { filter: drop-shadow(0 1px 1px rgba(0,0,0,.07)) drop-shadow(0 8px 18px rgba(31,61,51,.10)); margin: 4px 2px 18px; }
 .rcpt { --paper: #fbf9f4; background: var(--paper); padding: 26px 20px 30px; color: var(--ink);
@@ -747,7 +758,7 @@ kbd { font-family: var(--num); font-size: 11px; font-weight: 700; min-width: 20p
 .tax-info b { color: var(--ink); }
 .tax-info a { color: var(--brand-ink); font-weight: 650; }
 /* 多張收據 */
-.mr { display: grid; grid-template-columns: 24px 38px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 11px 14px; }
+.mr { display: grid; grid-template-columns: 24px 38px minmax(0, 1fr) auto 30px; gap: 8px; align-items: center; padding: 11px 14px; }
 .mr + .mr { border-top: 1px solid var(--line); }
 .mr input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--brand); }
 .mr .ico { width: 38px; height: 38px; border-radius: 11px; }
@@ -1304,7 +1315,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
       <div id="e-split" class="split hidden"></div>
     </div>
   </div>
-  <div class="sheet-f"><div class="btn-row" style="margin:0"><button class="btn danger hidden" id="e-del" aria-label="刪除"><span data-icon="trash"></span>刪除</button><button class="btn" id="e-save"><span data-icon="check"></span>儲存</button></div></div>
+  <div class="sheet-f"><div class="btn-row" style="margin:0"><button class="btn danger hidden" id="e-del" aria-label="刪除"><span data-icon="trash"></span>刪除</button><button class="btn sec hidden" id="e-later"><span data-icon="clock"></span>稍後確認</button><button class="btn" id="e-save"><span data-icon="check"></span>儲存</button></div></div>
 </div>
 <input id="f-cam" type="file" accept="image/*" capture="environment" class="hidden">
 <input id="f-stmt" type="file" accept=".csv,text/csv,application/pdf,image/*" class="hidden">
