@@ -128,7 +128,7 @@ const DEFAULT_ACCOUNTS = [
 ];
 const DC = (s, t) => s.split(' ').map(x => { const [name, icon] = x.split(':'); return { name, icon }; });
 const DEFAULT_CATS = {
-  '支出': DC('餐飲:utensils 食材/超市:cart 日用品:bottle 交通:train 居住:home 水電瓦斯:bulb 通訊:mobile 服飾美容:shirt 醫療保健:medical 娛樂:film 教育:book 交際:gift 訂閱服務:repeat 旅行:plane 家具家電:sofa 稅金保險:receipt 汽車:car 其他:box'),
+  '支出': DC('餐飲:utensils 食材/超市:cart 日用品:bottle 交通:train 居住:home 水電瓦斯:bulb 通訊:mobile 服飾美容:shirt 醫療保健:medical 娛樂:film 教育:book 交際:gift 訂閱服務:repeat 旅行:plane 家具家電:sofa 稅金保險:receipt 汽車:car ふるさと納税:heart 其他:box'),
   '收入': DC('薪資:briefcase 獎金:star 副業:laptop 利息/投資:trend 退款:undo 點數回饋:coin 出差報銷:luggage 其他收入:wallet'),
   '振替': DC('提款:atm 存款:bank 帳戶互轉:transfer 信用卡繳費:card 儲值:wallet 換匯:exchange 其他振替:transfer'),
 };
@@ -383,7 +383,7 @@ async function sync(manual) {
     if (!rest.some(o => o.op === 'settings') && d.settings && d.settings.monthStart && d.settings.monthStart !== S.prefs.monthStart) { S.prefs.monthStart = d.settings.monthStart; await persist('prefs'); S.listMonth = S.anaMonth = cycleKey(today()); }
     if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.accOrder) && d.settings && Array.isArray(d.settings.accOrder) && d.settings.accOrder.length) { S.prefs.accOrder = d.settings.accOrder; await persist('prefs'); }
     if (!rest.some(o => o.op === 'settings' && o.settings && 'defaultPay' in o.settings) && d.settings && d.settings.defaultPay) { S.prefs.defaultPay = d.settings.defaultPay; await persist('prefs'); }
-    for (const k of ['brokers', 'accRegion', 'loans']) {
+    for (const k of ['brokers', 'accRegion', 'loans', 'furusato']) {
       if (!rest.some(o => o.op === 'settings' && o.settings && o.settings[k]) && d.settings && d.settings[k] && typeof d.settings[k] === 'object') { S.prefs[k] = d.settings[k]; await persist('prefs'); }
     }
     if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.cardBills) && d.settings && d.settings.cardBills && typeof d.settings.cardBills === 'object') { S.prefs.cardBills = d.settings.cardBills; await persist('prefs'); }
@@ -1007,9 +1007,13 @@ function lineChart(el, opt) {
 // ----- 分析 -----
 function renderAna() {
   $$('#a-seg button').forEach(b => b.classList.toggle('on', b.dataset.a === S.anaMode));
+  if (S.anaMode === 'furu' && REG() === 'tw') S.anaMode = 'daily';
+  $$('#a-seg button').forEach(b => b.classList.toggle('on', b.dataset.a === S.anaMode));
   $('#a-trips').classList.toggle('hidden', S.anaMode !== 'trip');
-  $('#a-daily').classList.toggle('hidden', S.anaMode === 'trip');
+  $('#a-furu').classList.toggle('hidden', S.anaMode !== 'furu');
+  $('#a-daily').classList.toggle('hidden', S.anaMode === 'trip' || S.anaMode === 'furu');
   if (S.anaMode === 'trip') return renderTrips();
+  if (S.anaMode === 'furu') return renderFuru();
   const ym = S.anaMonth;
   $('#a-month').innerHTML = cycleLabelHtml(ym);
   const C = { inc: cssv('--income'), exp: cssv('--expense'), vio: cssv('--violet'), ink3: cssv('--ink-3') };
@@ -3474,7 +3478,7 @@ const carGroup = t => carGroupName(t.sub) || carGroupName(t.note + ' ' + t.store
 const carIcon = g => icon((CAR_SUBS.find(x => x[0] === g) || [0, 'car'])[1]);
 const isCarTx = t => t.type === '支出' && t.category === '汽車';
 /** 車貸、購車預設不計入日常開銷 */
-const defaultExcluded = t => t.category === '汽車' && /貸款|ローン|購車|頭期|車款|納車/.test((t.sub || '') + ' ' + (t.note || '') + ' ' + (t.store || ''));
+const defaultExcluded = t => isFuru(t) || t.category === '汽車' && /貸款|ローン|購車|頭期|車款|納車/.test((t.sub || '') + ' ' + (t.note || '') + ' ' + (t.store || ''));
 const isExcluded = t => t.type !== '振替' && !t.trip && (t.excl === '1' || (t.excl !== '0' && defaultExcluded(t)));
 const isDaily = t => t.type !== '振替' && !t.trip && !isExcluded(t);
 /** 加油紀錄與油耗（滿油法：本次里程 − 上次里程 ÷ 本次加油量） */
@@ -3536,6 +3540,72 @@ function renderCar() {
 }
 
 // ---------- 出差（另計）----------
+// ---------- ふるさと納税 ----------
+const FURU_CAT = 'ふるさと納税';
+const isFuru = t => t.type === '支出' && (t.category === FURU_CAT || /ふるさと納税|ふるさとチョイス|さとふる|ふるなび|楽天ふるさと/.test((t.sub || '') + ' ' + (t.store || '') + ' ' + (t.note || '')));
+const furuP = () => { const f = S.prefs.furusato || {}; return { limits: f.limits || {}, mode: f.mode || {}, st: f.st || {} }; };
+async function furuSave(f) {
+  // 只留近 4 年的寄附狀態，避免越存越大
+  const keep = new Set(S.txs.filter(t => isFuru(t) && t.date >= (new Date().getFullYear() - 3) + '-01-01').map(t => t.id));
+  Object.keys(f.st).forEach(id => { if (!keep.has(id)) delete f.st[id]; });
+  S.prefs.furusato = f; await persist('prefs');
+  await DB.put('ops', { op: 'settings', settings: { furusato: f } }); renderSync(); sync();
+}
+async function ensureFuruCat() {
+  if (!cats('支出').some(c => c.name === FURU_CAT)) await addCategory('支出', FURU_CAT, 'heart');
+}
+function renderFuru() {
+  const box = $('#a-furu');
+  const y = S.furuYear || (S.furuYear = new Date().getFullYear());
+  const f = furuP(), lim = Number(f.limits[y]) || 0;
+  const list = S.txs.filter(t => isFuru(t) && (t.date || '').slice(0, 4) === String(y)).sort((a, b) => b.date.localeCompare(a.date));
+  const sum = list.reduce((a, t) => a + (t.jpy || 0), 0);
+  const towns = [...new Set(list.map(t => (t.store || '').trim() || '（未填自治體）'))];
+  const st = id => f.st[id] || {};
+  const nOs = list.filter(t => st(t.id).os).length, nGift = list.filter(t => st(t.id).gift).length;
+  const auto = towns.length > 5 ? 'tax' : 'os';
+  const mode = f.mode[y] || auto;
+  const pct = lim ? Math.min(100, sum / lim * 100) : 0;
+  const now = new Date(), thisY = now.getFullYear();
+  const warns = [];
+  if (mode === 'os' && towns.length > 5) warns.push(`今年寄附了 ${towns.length} 個自治體，超過ワンストップ特例的 5 個上限，要改用確定申告。`);
+  if (mode === 'os' && nOs < list.length && y >= thisY - 1) warns.push(`還有 ${list.length - nOs} 筆ワンストップ申請書沒寄出（期限 ${y + 1}/1/10 必着）。`);
+  if (mode === 'tax' && list.length && y === thisY - 1 && now.getMonth() < 3) warns.push(`記得在 ${y + 1}/3/15 前做確定申告，寄附金受領証明書要留著。`);
+  if (lim && sum > lim) warns.push(`已經超過上限 ${money(sum - lim)}，超過的部分不會扣稅，等於自己多付。`);
+  else if (lim && y === thisY && sum < lim) warns.push(`<i>info</i>今年還可以再捐 ${money(lim - sum)}，${y}/12/31 前付款才算今年。`);
+  const row = t => { const s0 = st(t.id); const gift = t.items && t.items[0] ? (t.items[0].name_zh || t.items[0].name) : (t.sub && !/ふるさと/.test(t.sub) ? t.sub : t.note || '');
+    return `<div class="fu-row"><button class="nm" data-fo="${t.id}"><b>${esc(t.store || '（未填自治體）')}</b><small>${fmtMD(t.date)}${gift ? '・' + esc(gift) : ''}</small></button><span class="amt num">${money(t.jpy)}</span>
+      <div class="st">${mode === 'os' ? `<button class="fu-chip ${s0.os ? 'on' : ''}" data-fs="os" data-id="${t.id}">${icon(s0.os ? 'check' : 'doc')}${s0.os ? '申請書已寄出' : '申請書未寄'}</button>` : ''}
+      <button class="fu-chip ${s0.gift ? 'on' : ''}" data-fs="gift" data-id="${t.id}">${icon(s0.gift ? 'check' : 'gift')}${s0.gift ? '返禮品已到' : '返禮品未到'}</button>
+      <button class="fu-chip ${s0.cert ? 'on' : ''}" data-fs="cert" data-id="${t.id}">${icon(s0.cert ? 'check' : 'receipt')}${s0.cert ? '有受領證明' : '受領證明未到'}</button></div></div>`; };
+  box.innerHTML = `<div class="fu-year"><button data-fy="-1" aria-label="前一年">${icon('chevL')}</button><b>${y} 年</b><button data-fy="1" aria-label="下一年">${icon('chevR')}</button></div>
+    <div class="fu-head"><div class="lbl"><span>已寄附</span><button class="link" id="fu-lim">${lim ? '上限 ' + money(lim) + '・修改' : '設定上限額'}</button></div>
+      <div class="big num">${money(sum)}${lim ? `<small>/ ${money(lim)}</small>` : ''}</div>
+      ${lim ? `<div class="fu-bar ${sum > lim ? 'over' : ''}"><i style="width:${pct}%"></i></div>
+      <div class="fu-sub"><span>${sum > lim ? '超過 ' + money(sum - lim) : '剩餘 ' + money(lim - sum)}</span><span>實際負擔約 ${money(list.length ? 2000 + Math.max(0, sum - lim) : 0)}</span></div>` : `<div class="fu-sub"><span>先設定上限額，才知道還能捐多少</span></div>`}</div>
+    <div class="fu-stats"><div><b>${towns.length}</b>自治體${mode === 'os' ? '（上限 5）' : ''}</div><div><b>${mode === 'os' ? nOs + '/' + list.length : '—'}</b>申請書已寄</div><div><b>${nGift}/${list.length}</b>返禮品已到</div></div>
+    <div class="seg fu-mode" id="fu-mode"><button data-m="os" class="${mode === 'os' ? 'on' : ''}">ワンストップ特例</button><button data-m="tax" class="${mode === 'tax' ? 'on' : ''}">確定申告</button></div>
+    ${warns.map(w => /^<i>info<\/i>/.test(w) ? `<div class="fu-warn info">${w.slice(11)}</div>` : `<div class="fu-warn">${w}</div>`).join('')}
+    ${list.length ? list.map(row).join('') : `<div class="fu-empty">${y} 年還沒有ふるさと納税的紀錄</div>`}
+    <button class="btn" id="fu-add" style="margin-top:16px">${icon('plus')}新增寄附</button>
+    <div class="hint" style="margin-top:10px">分類選「${FURU_CAT}」、店家填自治體名稱（例如 北海道紋別市），品項或備註寫返禮品。ふるさと納税不算進日常開銷。</div>`;
+  $$('#a-furu [data-fy]').forEach(b => b.onclick = () => { S.furuYear = y + Number(b.dataset.fy); renderFuru(); });
+  $$('#a-furu [data-fo]').forEach(b => b.onclick = () => openDetail(b.dataset.fo));
+  $$('#a-furu [data-fs]').forEach(b => b.onclick = async () => {
+    const g = furuP(), id = b.dataset.id, k = b.dataset.fs;
+    g.st[id] = Object.assign({}, g.st[id]); g.st[id][k] = g.st[id][k] ? 0 : 1;
+    await furuSave(g); renderFuru();
+  });
+  $$('#fu-mode button').forEach(b => b.onclick = async () => { const g = furuP(); g.mode[y] = b.dataset.m; await furuSave(g); renderFuru(); });
+  $('#fu-lim').onclick = async () => {
+    const v = prompt(`${y} 年的ふるさと納税上限額（日圓）\n可以用總務省或各網站的試算結果，不知道就先填大概。`, lim || '');
+    if (v === null) return;
+    const n = Math.round(Number(String(v).replace(/[^\d.]/g, '')) || 0);
+    const g = furuP(); if (n) g.limits[y] = n; else delete g.limits[y];
+    await furuSave(g); renderFuru();
+  };
+  $('#fu-add').onclick = async () => { await ensureFuruCat(); openEntry({ category: FURU_CAT, date: y === thisY ? today() : y + '-12-31' }); };
+}
 function renderTrips() {
   const all = S.txs.filter(t => t.trip && t.type !== '振替');
   const by = {}, un = [];
@@ -4646,8 +4716,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.9';
+const APP_VER = '4.10';
 const CHANGELOG = [
+  ['4.10', '2026-12-05', ['分析頁（日本區）新增「ふるさと納税」：每年寄附金額對上限額、剩餘可捐金額', '每筆寄附可以勾 ワンストップ申請書、返禮品、受領證明；自治體超過 5 個會提醒改確定申告', '新增分類「ふるさと納税」，不算進日常開銷（上限額設定需更新 Code.gs 才會同步到其他裝置）']],
   ['4.9', '2026-12-04', ['新增「稍後確認」：AI 辨識完的收據、信用卡／銀行明細、IC 卡履歷，來不及確認可以先暫存', '暫存的會顯示在首頁上方「待確認 N 件」，點開可以逐筆確認或刪除', '辨識完直接關掉也不會不見，會自動留在待確認']],
   ['4.8', '2026-12-04', ['拍收據可以連拍：拍完按「再拍一張」繼續，最後一起辨識', '多張照片可選「每張各記一筆」或「同一張長收據」（合併成一筆，需更新 Code.gs）']],
   ['4.7.1', '2026-12-04', ['電腦橫向畫面：「記一筆」和「AI 辨識」合併成同一顆按鈕，左邊手動記帳、右邊紅色相機是 AI 辨識（快捷鍵 N／R 不變）']],
@@ -4779,7 +4850,7 @@ function bind() {
   $('#e-unit').oninput = () => fuelCalc('unit'); $('#e-liters').oninput = () => fuelCalc('liters'); $('#e-odo').oninput = () => fuelCalc('odo');
   $$('[data-car]').forEach(b => b.onclick = () => openEntry({ type: '支出', category: cats('支出').some(c => c.name === '汽車') ? '汽車' : undefined, sub: b.dataset.car }));
   $('#c-range').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.carRange = b.dataset.r; renderCar(); };
-  $('#a-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.a === 'rep') return go('rep'); S.anaMode = b.dataset.a; renderAna(); };
+  $('#a-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.a === 'rep') return go('rep'); S.anaMode = b.dataset.a; if (S.anaMode === 'furu') ensureFuruCat(); renderAna(); };
   $$('[data-goana]').forEach(b => b.onclick = () => { S.anaMode = b.dataset.goana; go('ana'); });
   $('#rec-btn').onclick = () => { closeSheet('set'); startReconcile(); };
   $('#f-stmt').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) onStatementFile(f); };
