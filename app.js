@@ -3951,6 +3951,22 @@ function openSettings(arg) {
   const st = S.meta.settings;
   if (st) { $('#ai-prov').value = st.provider; $('#ai-model').value = st.model || ''; $('#ai-email').checked = !!st.emailReports; }
   $('#ai-state').innerHTML = st ? `AI Key：${st.hasKey ? '已設定' : '未設定'}・地圖 Key：${st.hasPlacesKey ? '已設定 <button class="link" id="ai-placesClr">清除</button>' : '未設定（改用 AI 搜尋）'}` : '連線後可設定';
+  $('#ai-pres').textContent = '';
+  $('#ai-ptest').onclick = async () => {
+    if (!canOnline()) return toast('要連線才能測試');
+    $('#ai-pres').textContent = '測試中…';
+    try {
+      const r = await api('testPlaces', {}, 30000);
+      const why = r.code === 200 ? '地圖 Key 正常，可以查詢店家。'
+        : r.code === 0 ? '後端沒有存到地圖 Key，請在上面貼上後按「儲存並測試」。'
+        : /API_KEY_INVALID|not valid/i.test(r.reason + r.message) ? 'Google 認為這把 Key 不存在。請和另一個 App 用的 Key 比對開頭和結尾幾個字，不一樣就重貼一次。'
+        : /SERVICE_DISABLED|not been used|disabled/i.test(r.reason + r.message) ? '這把 Key 所在的 Cloud 專案沒有啟用「Places API (New)」（另一個 App 可能用的是舊版 Places API）。到同一個專案的「API 和服務 → 程式庫」啟用 Places API (New)。'
+        : /API_KEY_SERVICE_BLOCKED|blocked for this API/i.test(r.reason + r.message) ? 'Key 的「API 限制」沒有勾 Places API (New)。到憑證頁編輯這把 Key，把 Places API (New) 加進允許清單。'
+        : /REFERRER|referer|IP_ADDRESS|ANDROID|IOS|blocked/i.test(r.reason + r.message) ? 'Key 設了「應用程式限制」（網站／IP／App），所以從 Google 伺服器呼叫會被擋。另一個 App 可以用是因為它從瀏覽器或手機呼叫。建議另外建一把「應用程式限制：無」、只開 Places API (New) 的 Key 給這個 App 用。'
+        : /BILLING|billing/i.test(r.reason + r.message) ? '專案沒有綁定帳單帳戶。' : '請把下面的訊息傳給我判斷。';
+      $('#ai-pres').innerHTML = `<b>${r.code === 200 ? '✓ ' : ''}${esc(why)}</b><br><span class="faint">HTTP ${r.code}・${esc(r.reason || '')} ${esc(r.message || '')}<br>Key：${esc(r.head)}…${esc(r.tail)}（${r.len} 字${r.dirty ? `，原本存的有 ${r.rawLen - r.len} 個多餘字元，已自動忽略` : ''}）</span>`;
+    } catch (e) { $('#ai-pres').textContent = '測試失敗：' + e.message + '（如果顯示不認得的動作，請先更新 Code.gs）'; }
+  };
   if ($('#ai-placesClr')) $('#ai-placesClr').onclick = async () => {
     if (!confirm('清除地圖 Key？之後查詢店家會改用 AI 搜尋。')) return;
     try { await api('saveSettings', { settings: { placesKey: '__clear' } }); if (S.meta.settings) S.meta.settings.hasPlacesKey = false; await persist('meta'); toast('已清除地圖 Key'); openSettings('ai'); }
@@ -4731,8 +4747,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.11.1';
+const APP_VER = '4.11.2';
 const CHANGELOG = [
+  ['4.11.2', '2026-12-07', ['設定 → AI 新增「測試地圖 Key」，直接顯示 Google 回應的原因和處理方式', '地圖 Key 會自動去掉手機複製時夾帶的看不見字元（需更新 Code.gs）']],
   ['4.11.1', '2026-12-07', ['查詢店家：地圖 Key 無效時自動改用 AI 搜尋，不會直接失敗（需更新 Code.gs）', '設定 → AI 可以清除地圖 Key']],
   ['4.11', '2026-12-07', ['新增「代購」：整筆或單一品項都可以設成代購，不算進日常開銷', '品項右邊點「代」就是代購；同一張收據有代購和自己用的，會自動拆成兩筆', '明細列表會標「代購」，搜尋「代購」可以找出全部（要同步到試算表需更新 Code.gs）']],
   ['4.10', '2026-12-05', ['分析頁（日本區）新增「ふるさと納税」：每年寄附金額對上限額、剩餘可捐金額', '每筆寄附可以勾 ワンストップ申請書、返禮品、受領證明；自治體超過 5 個會提醒改確定申告', '新增分類「ふるさと納税」，不算進日常開銷（上限額設定需更新 Code.gs 才會同步到其他裝置）']],
