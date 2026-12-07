@@ -3963,6 +3963,7 @@ function openSettings(arg) {
         : /SERVICE_DISABLED|not been used|disabled/i.test(r.reason + r.message) ? '這把 Key 所在的 Cloud 專案沒有啟用「Places API (New)」（另一個 App 可能用的是舊版 Places API）。到同一個專案的「API 和服務 → 程式庫」啟用 Places API (New)。'
         : /API_KEY_SERVICE_BLOCKED|blocked for this API/i.test(r.reason + r.message) ? 'Key 的「API 限制」沒有勾 Places API (New)。到憑證頁編輯這把 Key，把 Places API (New) 加進允許清單。'
         : /REFERRER|referer|IP_ADDRESS|ANDROID|IOS|blocked/i.test(r.reason + r.message) ? 'Key 設了「應用程式限制」（網站／IP／App），所以從 Google 伺服器呼叫會被擋。另一個 App 可以用是因為它從瀏覽器或手機呼叫。建議另外建一把「應用程式限制：無」、只開 Places API (New) 的 Key 給這個 App 用。'
+        : /ACCESS_DENIED|Permission denied/i.test(r.reason + r.message) ? 'Key 本身沒問題，但它所在的專案還不能用 Places API (New)：請在同一個專案啟用「Places API (New)」，並確認這把 Key 的「API 限制」有勾它；專案也要綁帳單。'
         : /BILLING|billing/i.test(r.reason + r.message) ? '專案沒有綁定帳單帳戶。' : '請把下面的訊息傳給我判斷。';
       $('#ai-pres').innerHTML = `<b>${r.code === 200 ? '✓ ' : ''}${esc(why)}</b><br><span class="faint">HTTP ${r.code}・${esc(r.reason || '')} ${esc(r.message || '')}<br>Key：${esc(r.head)}…${esc(r.tail)}（${r.len} 字${r.dirty ? `，原本存的有 ${r.rawLen - r.len} 個多餘字元，已自動忽略` : ''}）</span>`;
     } catch (e) { $('#ai-pres').textContent = '測試失敗：' + e.message + '（如果顯示不認得的動作，請先更新 Code.gs）'; }
