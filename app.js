@@ -2197,7 +2197,8 @@ async function searchOnline() {
   const pos = $('#s-near').checked ? await getPos() : null;
   try {
     storeOnline = await api('searchStore', Object.assign({ q }, pos || {}), 45000);
-    renderStoreLocal(storeOnline.length ? `<div class="set-h">搜尋結果</div><div class="form-group">${storeOnline.map((s, i) => storeItem(s, i, 'online')).join('')}</div>`
+    const kerr = storeOnline.length && /地圖 Key|地圖查詢/.test(storeOnline[0].source || '') ? `<div class="hint exp">${esc(storeOnline[0].source.replace(/^AI 搜尋（|）$/g, ''))}。下面是改用 AI 搜尋的結果。</div>` : '';
+    renderStoreLocal(storeOnline.length ? kerr + `<div class="set-h">搜尋結果</div><div class="form-group">${storeOnline.map((s, i) => storeItem(s, i, 'online')).join('')}</div>`
       : `<div class="hint">找不到「${esc(q)}」，可直接使用名稱並手動填寫地址電話。</div>`);
   } catch (e) { renderStoreLocal(`<div class="hint exp">搜尋失敗：${esc(e.message)}</div>`); }
 }
@@ -3949,7 +3950,12 @@ function openSettings(arg) {
   $('#c-state').textContent = S.conn.url ? (S.lastSync ? '上次同步：' + new Date(S.lastSync).toLocaleString('zh-TW') : '尚未同步') + (S.syncErr ? '・錯誤：' + S.syncErr : '') : '在試算表選單「記帳 App → 顯示連線碼」取得連線碼。';
   const st = S.meta.settings;
   if (st) { $('#ai-prov').value = st.provider; $('#ai-model').value = st.model || ''; $('#ai-email').checked = !!st.emailReports; }
-  $('#ai-state').textContent = st ? `AI Key：${st.hasKey ? '已設定' : '未設定'}・地圖 Key：${st.hasPlacesKey ? '已設定' : '未設定（改用 AI 搜尋）'}` : '連線後可設定';
+  $('#ai-state').innerHTML = st ? `AI Key：${st.hasKey ? '已設定' : '未設定'}・地圖 Key：${st.hasPlacesKey ? '已設定 <button class="link" id="ai-placesClr">清除</button>' : '未設定（改用 AI 搜尋）'}` : '連線後可設定';
+  if ($('#ai-placesClr')) $('#ai-placesClr').onclick = async () => {
+    if (!confirm('清除地圖 Key？之後查詢店家會改用 AI 搜尋。')) return;
+    try { await api('saveSettings', { settings: { placesKey: '__clear' } }); if (S.meta.settings) S.meta.settings.hasPlacesKey = false; await persist('meta'); toast('已清除地圖 Key'); openSettings('ai'); }
+    catch (e) { toast('清除失敗：' + e.message, 4000); }
+  };
   $('#p-queue').checked = !!S.prefs.queuePhotos;
   renderAccMgr();
   $('#ms-day').innerHTML = Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === monthStartDay() ? 'selected' : ''}>${i + 1} 日</option>`).join('');
@@ -4725,8 +4731,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.11';
+const APP_VER = '4.11.1';
 const CHANGELOG = [
+  ['4.11.1', '2026-12-07', ['查詢店家：地圖 Key 無效時自動改用 AI 搜尋，不會直接失敗（需更新 Code.gs）', '設定 → AI 可以清除地圖 Key']],
   ['4.11', '2026-12-07', ['新增「代購」：整筆或單一品項都可以設成代購，不算進日常開銷', '品項右邊點「代」就是代購；同一張收據有代購和自己用的，會自動拆成兩筆', '明細列表會標「代購」，搜尋「代購」可以找出全部（要同步到試算表需更新 Code.gs）']],
   ['4.10', '2026-12-05', ['分析頁（日本區）新增「ふるさと納税」：每年寄附金額對上限額、剩餘可捐金額', '每筆寄附可以勾 ワンストップ申請書、返禮品、受領證明；自治體超過 5 個會提醒改確定申告', '新增分類「ふるさと納税」，不算進日常開銷（上限額設定需更新 Code.gs 才會同步到其他裝置）']],
   ['4.9', '2026-12-04', ['新增「稍後確認」：AI 辨識完的收據、信用卡／銀行明細、IC 卡履歷，來不及確認可以先暫存', '暫存的會顯示在首頁上方「待確認 N 件」，點開可以逐筆確認或刪除', '辨識完直接關掉也不會不見，會自動留在待確認']],
