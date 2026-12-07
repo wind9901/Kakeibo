@@ -213,6 +213,12 @@ html.reg-tw .jp-only { display: none !important; }
 .fu-mode { margin: 4px 0 12px; }
 .fu-mode button { flex: 1; }
 .fu-empty { text-align: center; color: var(--ink-3); padding: 28px 0; font-size: 14px; }
+/* ===== 代購 ===== */
+.badge.proxy { background: color-mix(in srgb, var(--red, #c2271d) 12%, transparent); color: var(--red, #c2271d); }
+.item .i-p { flex: none; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line-2); background: none; color: var(--ink-3); font-size: 12px; font-weight: 700; padding: 0; }
+.item .i-p.on { background: var(--red, #c2271d); border-color: var(--red, #c2271d); color: #fff; }
+.item .i-p.dim { opacity: .35; pointer-events: none; }
+#e-pxRow.on .grow { color: var(--red, #c2271d); }
 /* ===== 待確認 ===== */
 .mr { position: relative; }
 .mr .mr-del, .mr-list .mr-del { flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--ink-3); border-radius: 50%; display: grid; place-items: center; }
@@ -774,7 +780,7 @@ kbd { font-family: var(--num); font-size: 11px; font-weight: 700; min-width: 20p
 @media (min-width: 1000px) and (max-width: 1180px) { .list-wrap { grid-template-columns: minmax(0, 1fr) 330px; } }
 
 /* v2.4 拆分 / 出差 / 匯入 */
-.item { grid-template-columns: 36px minmax(0, 1fr) 38px 74px 36px 20px; gap: 5px; }
+.item { grid-template-columns: 34px minmax(0, 1fr) 34px 68px 34px 30px 20px; gap: 4px; }
 .i-cw { position: relative; width: 36px; height: 36px; border-radius: 9px; background: var(--surface-2); display: grid; place-items: center; color: var(--ink-2); }
 .i-cw svg.i { width: 18px; height: 18px; }
 .i-cw .i-c { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; font-size: 16px; }
@@ -1320,6 +1326,7 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
         <select id="e-inst" style="width:auto;flex:none"><option value="0">一次付清</option></select></div>
     </div>
     <div class="form-group" id="e-tripGroup">
+      <div class="frow" id="e-pxRow"><div class="grow">代購<small>幫別人買的，不算日常開銷（只有部分品項是代購：在品項右邊點「代」）</small></div><label class="switch"><input type="checkbox" id="e-px"><span></span></label></div>
       <div class="frow" id="e-dailyRow"><div class="grow">計入日常開銷<small id="e-dailyHint">算進本月支出、圖表與省錢建議</small></div><label class="switch"><input type="checkbox" id="e-daily" checked><span></span></label></div>
       <div class="frow" id="e-tripRow"><div class="grow">出差<small>另計，不算日常開銷</small></div><label class="switch"><input type="checkbox" id="e-trip"><span></span></label></div>
       <div class="frow hidden" id="e-tripPick"><label>哪次出差</label><select id="e-tripSel"></select></div>

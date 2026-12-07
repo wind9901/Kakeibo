@@ -590,7 +590,7 @@ function txRow(t) {
   const other = t.currency !== 'JPY' ? `<small>≈ ${yen(t._jpy != null ? t._jpy : t.jpy)}</small>` : Number(t.twd) > 0 && wantsTwd(acc) ? `<small class="twd">≈ ${money(t.twd, 'TWD')}</small>` : '';
   return `<button class="tx" data-id="${esc(t.id)}">
     <div class="ico" style="background:${hashTint(t.category)}">${c.icon}</div>
-    <div class="mid"><b>${esc(title)}</b><small>${t._pending ? '<span class="badge pend">待同步</span> ' : ''}${t.trip ? `<span class="badge trip">${icon('plane', 'ii')}出差</span> ` : ''}${isExcluded(t) ? '<span class="badge excl">不計入</span> ' : ''}${t.group ? '<span class="badge">拆分</span> ' : ''}${instN(t) ? `<span class="badge inst">分${instN(t)}期</span> ` : ''}${esc(sub)}</small></div>
+    <div class="mid"><b>${esc(title)}</b><small>${t._pending ? '<span class="badge pend">待同步</span> ' : ''}${t.trip ? `<span class="badge trip">${icon('plane', 'ii')}出差</span> ` : ''}${isProxy(t) ? '<span class="badge proxy">代購</span> ' : isExcluded(t) ? '<span class="badge excl">不計入</span> ' : ''}${t.group ? '<span class="badge">拆分</span> ' : ''}${instN(t) ? `<span class="badge inst">分${instN(t)}期</span> ` : ''}${esc(sub)}</small></div>
     <div class="amt num ${cls}">${sign}${money(t.original, t.currency)}${other}</div></button>`;
 }
 /** 點明細直接進入編輯 */
@@ -776,7 +776,7 @@ function txMatcher(q) {
   const toks = norm(q).split(/\s+/).filter(Boolean);
   if (!toks.length) return null;
   return t => {
-    const hay = norm([t.store, t.note, t.category, t.sub, t.account, t.toAccount, t.storeAddress, t.storePhone, t.date, t.type, t.trip ? '出差' : '', instN(t) ? '分期' : '',
+    const hay = norm([t.store, t.note, t.category, t.sub, t.account, t.toAccount, t.storeAddress, t.storePhone, t.date, t.type, t.trip ? '出差' : '', isProxy(t) ? '代購' : '', instN(t) ? '分期' : '',
       (t.items || []).map(i => [i.name, i.name_zh, i.nameZh, i.category].join(' ')).join(' ')].join(' '));
     return toks.every(k => {
       const num = k.replace(/^[¥￥]|^nt\$|,/g, '');
@@ -1156,8 +1156,8 @@ function resetEntry() {
   Object.assign(E, { forced: false, group: '', type: '支出', currency: 'JPY', category: '', editId: null, draftId: null, source: '手動', placeId: '', createdAt: null, wasPending: false, rateInfo: null, tax: 'in', taxBase: 0, totalManual: false, silent: false });
   setTaxUI();
   setInst(0); $('#e-amount').value = ''; $('#e-toAmt').value = ''; $('#e-store').value = ''; $('#e-addr').value = ''; $('#e-phone').value = ''; $('#e-note').value = '';
-  $('#e-items').innerHTML = ''; $('#e-date').value = today(); $('#e-sub').value = ''; $('#e-unit').value = ''; $('#e-liters').value = ''; $('#e-odo').value = ''; $('#e-fuelCalc').textContent = '';
-  $('#e-trip').checked = false; E.dailyTouched = false; $('#e-daily').checked = true; E.tripId = '';
+  $('#e-items').innerHTML = ''; $('#e-itemSum').textContent = ''; $('#e-date').value = today(); $('#e-sub').value = ''; $('#e-unit').value = ''; $('#e-liters').value = ''; $('#e-odo').value = ''; $('#e-fuelCalc').textContent = '';
+  $('#e-trip').checked = false; E.dailyTouched = false; $('#e-daily').checked = true; E.tripId = ''; E.px = false; $('#e-px').checked = false; $('#e-pxRow').classList.remove('on');
   $('#e-tripSel').innerHTML = ''; $('#e-tnName').value = ''; $('#e-tnFrom').value = ''; $('#e-tnTo').value = ''; onTripChange();
 }
 function onCatChange() {
@@ -1170,7 +1170,8 @@ function onCatChange() {
     $$('#e-subChips [data-sc]').forEach(b => b.onclick = () => { $('#e-sub').value = b.dataset.sc; onCatChange(); });
   }
   const fuel = car && carGroupName($('#e-sub').value) === '加油';
-  $('#e-dailyRow').classList.toggle('hidden', E.type === '振替' || $('#e-trip').checked);
+  $('#e-dailyRow').classList.toggle('hidden', E.type === '振替' || $('#e-trip').checked || E.px);
+  $('#e-pxRow').classList.toggle('hidden', E.type === '振替' || $('#e-trip').checked);
   autoDaily();
   $('#e-fuelGroup').classList.toggle('hidden', !fuel);
   if (fuel) fuelCalc();
@@ -1226,7 +1227,8 @@ function onTripChange() {
   if (on) { if (!$('#e-tripSel').options.length) fillTripSel(E.tripId || ''); } else $('#e-tripNew').classList.add('hidden');
   $('#e-tripRow').classList.toggle('on', on);
   $('#e-tripHint').classList.toggle('hidden', !on);
-  $('#e-dailyRow').classList.toggle('hidden', on || E.type === '振替');
+  $('#e-dailyRow').classList.toggle('hidden', on || E.type === '振替' || E.px);
+  $('#e-pxRow').classList.toggle('hidden', on || E.type === '振替');
   onDailyChange();
 }
 /** 計入日常開銷：沒手動切換過時，依規則自動決定（車貸、購車預設不計入） */
@@ -1393,10 +1395,12 @@ function addItemRow(it) {
     <input class="i-q r num" inputmode="decimal" value="${esc(it.qty)}" placeholder="數">
     <input class="i-s r num" inputmode="decimal" value="${esc(it.subtotal)}" placeholder="小計">
     <button type="button" class="i-t ${tx ? 'on' : ''}" data-v="${tx}" title="這個品項的金額：税込／未稅 10%／未稅 8%">${tx ? tx + '%' : '込'}</button>
+    <button type="button" class="i-p ${it.proxy ? 'on' : ''} ${E.px ? 'dim' : ''}" data-v="${it.proxy ? '1' : ''}" title="代購：幫別人買的，不算日常開銷">代</button>
     <button class="del">${icon('x')}</button>`;
   d.querySelector('.del').onclick = () => { d.remove(); itemSum(); };
   d.querySelector('.i-s').oninput = itemSum;
   d.querySelector('.i-c').onchange = e => { e.target.parentElement.querySelector('svg').outerHTML = catInfo('支出', e.target.value).icon; itemSum(); };
+  d.querySelector('.i-p').onclick = e => { const b = e.currentTarget; const on = b.dataset.v !== '1'; b.dataset.v = on ? '1' : ''; b.classList.toggle('on', on); itemSum(); };
   d.querySelector('.i-t').onclick = e => { const b = e.currentTarget; const nx = { '': '10', '10': '8', '8': '' }[b.dataset.v || '']; setItemTax(b, nx); E.totalManual = false; itemSum(); };
   $('#e-items').appendChild(d);
   itemSum();
@@ -1405,7 +1409,7 @@ function readItems() {
   return $$('#e-items .item').map(r => {
     const n = $('.i-n', r), q = parseAmt($('.i-q', r).value) || 1, s = parseAmt($('.i-s', r).value) || 0;
     const tx = $('.i-t', r).dataset.v || '';
-    return { name: n.dataset.orig || n.value, name_zh: n.value, qty: q, price: Math.round(s / q * 100) / 100, subtotal: s, category: $('.i-c', r).value || E.category, ...(tx ? { tax: tx } : {}) };
+    return { name: n.dataset.orig || n.value, name_zh: n.value, qty: q, price: Math.round(s / q * 100) / 100, subtotal: s, category: $('.i-c', r).value || E.category, ...(tx ? { tax: tx } : {}), ...($('.i-p', r).dataset.v === '1' ? { proxy: 1 } : {}) };
   }).filter(x => x.name_zh || x.name || x.subtotal > 0); // 沒填品名、只填小計也算
 }
 function itemSum() {
@@ -1486,7 +1490,8 @@ function onAmountInput() {
 /** 依品項分類拆分：總額（含稅、折扣）依各分類小計比例分配，最後一筆吸收尾差 */
 function splitPlan(total, items) {
   const g = {};
-  items.forEach(it => { const k = it.category || E.category; (g[k] = g[k] || { category: k, sum: 0, items: [] }); g[k].sum += it.subtotal; g[k].items.push(it); });
+  const allPx = E.px;
+  items.forEach(it => { const c = it.category || E.category, px = !allPx && !!it.proxy, k = c + (px ? '|代購' : ''); (g[k] = g[k] || { category: c, proxy: px, sum: 0, items: [] }); g[k].sum += it.subtotal; g[k].items.push(it); });
   const groups = Object.values(g).sort((a, b) => b.sum - a.sum);
   const S0 = groups.reduce((a, x) => a + x.sum, 0);
   if (groups.length < 2 || !(S0 > 0) || !(total > 0)) return null;
@@ -1500,8 +1505,8 @@ function renderSplit() {
   if (!el) return;
   const plan = E.type === '支出' ? splitPlan(entryAmount(), readItems()) : null;
   el.classList.toggle('hidden', !plan);
-  if (plan) el.innerHTML = `<div class="split-h">${icon('list')}這張收據會依分類拆成 ${plan.length} 筆</div>` +
-    plan.map(x => `<div class="split-r"><span>${catInfo('支出', x.category).icon} ${esc(x.category)} <small class="faint">${x.items.length} 項</small></span><b class="num">${money(x.amount, E.currency)}</b></div>`).join('') +
+  if (plan) el.innerHTML = `<div class="split-h">${icon('list')}這張收據會依分類${plan.some(x => x.proxy) ? '／代購' : ''}拆成 ${plan.length} 筆</div>` +
+    plan.map(x => `<div class="split-r"><span>${catInfo('支出', x.category).icon} ${esc(x.category)}${x.proxy ? ' <span class="badge proxy">代購</span>' : ''} <small class="faint">${x.items.length} 項</small></span><b class="num">${money(x.amount, E.currency)}</b></div>`).join('') +
     `<div class="split-f">稅金與折扣依比例分攤，各筆會標示為同一張收據</div>`;
 }
 function showStoreExtra() { $('#e-storeExtra').classList.toggle('hidden', !$('#e-store').value.trim()); }
@@ -1527,7 +1532,7 @@ function openEntry(o) {
     $('#e-amount').value = t.original; $('#e-date').value = t.date; $('#e-toAmt').value = t.toAmount || '';
     $('#e-store').value = t.store || ''; $('#e-addr').value = t.storeAddress || ''; $('#e-phone').value = t.storePhone || ''; $('#e-note').value = t.note || '';
     $('#e-sub').value = t.sub || ''; E.group = t.group || '';
-    $('#e-unit').value = t.unitPrice || ''; $('#e-liters').value = t.liters || ''; $('#e-odo').value = t.odo || ''; $('#e-trip').checked = !!t.trip; E.tripId = t.trip && t.trip !== '1' ? t.trip : ''; $('#e-tripSel').innerHTML = ''; setInst(t.inst); E.dailyTouched = !!t.excl; $('#e-daily').checked = !isExcluded(Object.assign({}, t, { trip: '' })); onTripChange();
+    $('#e-unit').value = t.unitPrice || ''; $('#e-liters').value = t.liters || ''; $('#e-odo').value = t.odo || ''; $('#e-trip').checked = !!t.trip; E.tripId = t.trip && t.trip !== '1' ? t.trip : ''; $('#e-tripSel').innerHTML = ''; setInst(t.inst); E.px = isProxy(t); $('#e-px').checked = E.px; $('#e-pxRow').classList.toggle('on', E.px); E.dailyTouched = !!t.excl; $('#e-daily').checked = !isExcluded(Object.assign({}, t, { trip: '', proxy: '' })); onTripChange();
     E.totalManual = true; (t.items || []).forEach(addItemRow); E.totalManual = true; applyTotals();
     setCurrency(t.currency || 'JPY'); onAccChange();
   }
@@ -1652,7 +1657,8 @@ async function saveEntry(opt) {
     store: E.type === '振替' ? '' : $('#e-store').value.trim(), storeAddress: $('#e-addr').value.trim(), storePhone: $('#e-phone').value.trim(), placeId: E.placeId,
     note: $('#e-note').value.trim(), source: E.source, createdAt: E.createdAt || Date.now(),
   };
-  const mk = (id, amt, category, its, group) => Object.assign({}, base, {
+  const mk = (id, amt, category, its, group, px) => Object.assign({}, base, {
+    proxy: E.type !== '振替' && (E.px || px) ? '1' : '',
     id, original: amt, jpy: E.currency === 'JPY' ? amt : Math.round(amt * r.rate), category, items: its, group: group || '',
     inst: inst > 1 ? inst : 0, twd: tr && !tr.est ? twdOf(amt, tr.rate) : 0,
   });
@@ -1661,10 +1667,10 @@ async function saveEntry(opt) {
   if (plan) {
     const firstId = E.editId || newId();
     const group = E.group || 'G' + firstId;
-    txs = plan.map((x, i) => mk(i === 0 ? firstId : newId(), x.amount, x.category, x.items, group));
+    txs = plan.map((x, i) => mk(i === 0 ? firstId : newId(), x.amount, x.category, x.items, group, x.proxy));
   } else {
     const cat = items.length && items.every(it => it.category === items[0].category) ? items[0].category : E.category;
-    txs = [mk(E.editId || newId(), amount, cat, items, E.group)];
+    txs = [mk(E.editId || newId(), amount, cat, items, E.group, items.length && items.every(it => it.proxy))];
   }
   try {
     for (let i = 0; i < txs.length; i++) await localSaveTx(txs[i], i === 0 && !!E.editId && !E.wasPending);
@@ -1673,7 +1679,7 @@ async function saveEntry(opt) {
     $('#e-save').disabled = false;
     if (silent) return true;
     closeSheet('entry');
-    toast(`✓ 已記錄 ${money(amount, E.currency)}${txs.length > 1 ? `（拆成 ${txs.length} 筆）` : ''}${trip ? '・出差' : ''}${navigator.onLine ? '' : '（離線，稍後同步）'}`);
+    toast(`✓ 已記錄 ${money(amount, E.currency)}${txs.length > 1 ? `（拆成 ${txs.length} 筆）` : ''}${trip ? '・出差' : ''}${txs.some(x => x.proxy) ? '・代購' : ''}${navigator.onLine ? '' : '（離線，稍後同步）'}`);
     renderPage(); renderSync();
     sync();
     const left = multiLeft();
@@ -2230,7 +2236,8 @@ function openDetail(id) {
   if (t.type !== '振替') {
     f.push(`<div class="frow"><div class="grow">出差<small>另計，不算日常開銷</small></div><label class="switch"><input type="checkbox" data-f="trip" ${t.trip ? 'checked' : ''}><span></span></label></div>`);
     if (t.trip) { const auto = tripCover(t.date); f.push(`<div class="frow"><label>哪次出差</label><select data-f="tripId"><option value="1" ${t.trip === '1' ? 'selected' : ''}>依日期自動${auto ? `（${esc(auto.name)}）` : '（未分配）'}</option>${tripsAll().map(r => `<option value="${esc(r.id)}" ${t.trip === r.id ? 'selected' : ''}>${esc(r.name)}　${tripRange(r)}</option>`).join('')}</select></div>`); }
-    if (!t.trip) f.push(`<div class="frow"><div class="grow">計入日常開銷<small>${!t.excl && defaultExcluded(t) ? '車貸／購車預設不計入' : '算進本月支出與省錢建議'}</small></div><label class="switch"><input type="checkbox" data-f="daily" ${isExcluded(t) ? '' : 'checked'}><span></span></label></div>`);
+    if (!t.trip) f.push(`<div class="frow"><div class="grow">代購<small>幫別人買的，不算日常開銷${t.items && t.items.length > 1 ? '（只有部分品項是代購：按「編輯」在品項點「代」）' : ''}</small></div><label class="switch"><input type="checkbox" data-f="proxy" ${isProxy(t) ? 'checked' : ''}><span></span></label></div>`);
+    if (!t.trip && !isProxy(t)) f.push(`<div class="frow"><div class="grow">計入日常開銷<small>${!t.excl && defaultExcluded(t) ? '車貸／購車預設不計入' : '算進本月支出與省錢建議'}</small></div><label class="switch"><input type="checkbox" data-f="daily" ${isExcluded(t) ? '' : 'checked'}><span></span></label></div>`);
   }
   // 只能看的資訊
   const info = [];
@@ -2247,7 +2254,7 @@ function openDetail(id) {
   const storeInfo = t.storeAddress || t.storePhone ? `<div class="rc-store-info">${t.storeAddress ? esc(t.storeAddress) + '<br>' : ''}${t.storePhone ? 'TEL ' + esc(t.storePhone) : ''}
       <div class="call-row">${tel ? `<a href="tel:${tel}">${icon('phone')}打電話</a>` : ''}${t.store ? `<a href="https://www.google.com/maps/search/?api=1&query=${mapQ}" target="_blank" rel="noopener">${icon('map')}地圖</a>` : ''}</div></div>` : '';
   const items = t.items && t.items.length ? `<hr class="rc-cut"><div class="rc-sec">品項 ${t.items.length}</div>${t.items.map(i =>
-    `<div class="rc-item"><span class="nm">${esc(i.name_zh || i.name || '（未命名）')}${i.name && i.name_zh && i.name !== i.name_zh ? `<small>${esc(i.name)}</small>` : ''}</span>${i.qty > 1 ? `<span class="q">×${i.qty}</span>` : ''}<span class="p num">${money(i.subtotal, t.currency)}${i.tax ? `<small class="faint"> +${i.tax}%</small>` : ''}</span></div>`).join('')}` : '';
+    `<div class="rc-item"><span class="nm">${i.proxy ? '<span class="badge proxy">代購</span> ' : ''}${esc(i.name_zh || i.name || '（未命名）')}${i.name && i.name_zh && i.name !== i.name_zh ? `<small>${esc(i.name)}</small>` : ''}</span>${i.qty > 1 ? `<span class="q">×${i.qty}</span>` : ''}<span class="p num">${money(i.subtotal, t.currency)}${i.tax ? `<small class="faint"> +${i.tax}%</small>` : ''}</span></div>`).join('')}` : '';
   const grp = groupHtml(t);
   const dd = new Date(t.date + 'T00:00:00');
   const html = `<div class="rcpt-wrap"><div class="rcpt">
@@ -2303,6 +2310,7 @@ async function patchTx(id, field, value, root, inPane) {
     n[field] = field === 'toAmount' ? (v > 0 ? v : '') : v;
   } else if (field === 'trip') { n.trip = value ? '1' : ''; if (value) n.excl = ''; }
   else if (field === 'tripId') n.trip = value || '1';
+  else if (field === 'proxy') { n.proxy = value ? '1' : ''; if (n.items) n.items = n.items.map(it => Object.assign({}, it, { proxy: value ? 1 : 0 })); }
   else if (field === 'daily') { const wantEx = !value, defEx = defaultExcluded(n); n.excl = wantEx === defEx ? '' : (wantEx ? '1' : '0'); }
   else if (field === 'inst') n.inst = Number(value) > 1 ? Number(value) : 0;
   else if (field === 'date') { if (!value) return; n.date = value; }
@@ -2332,7 +2340,7 @@ async function patchTx(id, field, value, root, inPane) {
     renderPage(); renderSync(); sync();
     S.keepPane = false;
     // 影響欄位結構的修改（帳戶類型、出差）→ 重畫這一筆
-    if (['account', 'trip', 'category'].includes(field)) {
+    if (['account', 'trip', 'category', 'proxy'].includes(field)) {
       if (field === 'category') { const ic = $('.det-hero .ico', root); if (ic) { ic.style.background = hashTint(n.category); ic.innerHTML = catInfo(n.type, n.category).icon; } const ss = $('[data-f=sub]', root); if (ss) ss.innerHTML = subOptions(n.type, n.category, n.sub || ''); }
       else openDetail(id);
     }
@@ -2658,7 +2666,7 @@ function openAccount(name, period, kind) {
     const title = t.type === '振替' ? (t.account === name ? `→ ${t.toAccount}` : `← ${t.account}`) : (t.store || t.sub || t.category);
     const sub = t.type === '振替' ? t.category : [t.category + (t.sub ? '／' + t.sub : ''), t.note].filter(Boolean).join('・');
     return `<button class="tx" data-id="${esc(t.id)}"><div class="ico" style="background:${hashTint(t.category)}">${c.icon}</div>
-      <div class="mid"><b>${esc(title)}</b><small>${t.trip ? `<span class="badge trip">${icon('plane', 'ii')}出差</span> ` : ''}${isExcluded(t) ? '<span class="badge excl">不計入</span> ' : ''}${instN(t) ? `<span class="badge inst">分${instN(t)}期</span> ` : ''}${esc(sub)}</small></div>
+      <div class="mid"><b>${esc(title)}</b><small>${t.trip ? `<span class="badge trip">${icon('plane', 'ii')}出差</span> ` : ''}${isProxy(t) ? '<span class="badge proxy">代購</span> ' : isExcluded(t) ? '<span class="badge excl">不計入</span> ' : ''}${instN(t) ? `<span class="badge inst">分${instN(t)}期</span> ` : ''}${esc(sub)}</small></div>
       <div class="amt num ${dl > 0 ? 'inc' : ''}">${dl > 0 ? '+' : ''}${money(dl, cur)}${tw ? `<small class="twd">${money(accDelta(t, name), 'JPY')}</small>` : Number(t.twd) > 0 && wantsTwd(a) ? `<small class="twd">≈ ${money(t.twd, 'TWD')}</small>` : ''}<small>餘額 ${money(bals[t.id], cur)}</small></div></button>`;
   }).join('')}</div>`).join('');
   const isIC = /suica|pasmo|icoca|kitaca|sapica|manaca|toica|nimoca|sugoca|はやかけん|pitapa/i.test(name) || a.type === '電子錢包';
@@ -3479,7 +3487,8 @@ const carIcon = g => icon((CAR_SUBS.find(x => x[0] === g) || [0, 'car'])[1]);
 const isCarTx = t => t.type === '支出' && t.category === '汽車';
 /** 車貸、購車預設不計入日常開銷 */
 const defaultExcluded = t => isFuru(t) || t.category === '汽車' && /貸款|ローン|購車|頭期|車款|納車/.test((t.sub || '') + ' ' + (t.note || '') + ' ' + (t.store || ''));
-const isExcluded = t => t.type !== '振替' && !t.trip && (t.excl === '1' || (t.excl !== '0' && defaultExcluded(t)));
+const isProxy = t => t.proxy === '1' || t.proxy === true;
+const isExcluded = t => t.type !== '振替' && !t.trip && (isProxy(t) || t.excl === '1' || (t.excl !== '0' && defaultExcluded(t)));
 const isDaily = t => t.type !== '振替' && !t.trip && !isExcluded(t);
 /** 加油紀錄與油耗（滿油法：本次里程 − 上次里程 ÷ 本次加油量） */
 function fuelLog() {
@@ -4716,8 +4725,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.10';
+const APP_VER = '4.11';
 const CHANGELOG = [
+  ['4.11', '2026-12-07', ['新增「代購」：整筆或單一品項都可以設成代購，不算進日常開銷', '品項右邊點「代」就是代購；同一張收據有代購和自己用的，會自動拆成兩筆', '明細列表會標「代購」，搜尋「代購」可以找出全部（要同步到試算表需更新 Code.gs）']],
   ['4.10', '2026-12-05', ['分析頁（日本區）新增「ふるさと納税」：每年寄附金額對上限額、剩餘可捐金額', '每筆寄附可以勾 ワンストップ申請書、返禮品、受領證明；自治體超過 5 個會提醒改確定申告', '新增分類「ふるさと納税」，不算進日常開銷（上限額設定需更新 Code.gs 才會同步到其他裝置）']],
   ['4.9', '2026-12-04', ['新增「稍後確認」：AI 辨識完的收據、信用卡／銀行明細、IC 卡履歷，來不及確認可以先暫存', '暫存的會顯示在首頁上方「待確認 N 件」，點開可以逐筆確認或刪除', '辨識完直接關掉也不會不見，會自動留在待確認']],
   ['4.8', '2026-12-04', ['拍收據可以連拍：拍完按「再拍一張」繼續，最後一起辨識', '多張照片可選「每張各記一筆」或「同一張長收據」（合併成一筆，需更新 Code.gs）']],
@@ -4840,6 +4850,7 @@ function bind() {
   $('#e-trip').onchange = onTripChange;
   $('#e-tripSel').onchange = onTripSel;
   $('#e-daily').onchange = () => { E.dailyTouched = true; onDailyChange(); };
+  $('#e-px').onchange = () => { E.px = $('#e-px').checked; $('#e-pxRow').classList.toggle('on', E.px); $('#e-dailyRow').classList.toggle('hidden', E.px || E.type === '振替' || $('#e-trip').checked); $$('#e-items .i-p').forEach(b => b.classList.toggle('dim', E.px)); renderSplit(); };
   $('#e-sub').oninput = onCatChange;
   $('#e-subSel').onchange = () => {
     const sel = $('#e-subSel');
