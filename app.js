@@ -3855,7 +3855,7 @@ function showDyn(title, html, back) {
   showPane('dyn', title, back);
 }
 // ---------- 外觀：主題、深淺色、液態玻璃（存在這台裝置）----------
-const THEMES = [['', 'IKURA', '#C2271D', '#1F3D33'], ['teal', '深青', '#0f4c5c', '#1e6d6e'], ['forest', '森林', '#2f5d3a', '#4a7c4f'], ['indigo', '夜藍', '#2c3e8f', '#4a5bb8'], ['rose', '玫瑰', '#9b3d5a', '#c0607c'], ['amber', '琥珀', '#8a5a1f', '#b07a35'], ['graphite', '石墨', '#2b2f33', '#565d64']];
+const THEMES = [['', 'IKURA', '#1F3D33', '#C2271D'], ['teal', '深青', '#0f4c5c', '#e07a2f'], ['forest', '森林', '#2f5d3a', '#d9822b'], ['indigo', '夜藍', '#26346f', '#e0533d'], ['rose', '玫瑰', '#6b2a3f', '#d6456b'], ['amber', '琥珀', '#5a3a12', '#d98a1c'], ['graphite', '石墨', '#2b2f33', '#e04a2f']];
 function getLook() { try { return Object.assign({ theme: '', mode: 'auto', glass: false, glassA: 45 }, JSON.parse(localStorage.getItem('kakeibo-look') || '{}')); } catch (e) { return { theme: '', mode: 'auto', glass: false, glassA: 45 }; } }
 function applyLook(l) {
   l = l || getLook();
@@ -3868,14 +3868,14 @@ function applyLook(l) {
   r.style.setProperty('--glass-blur', (12 + t * 0.18).toFixed(0) + 'px');
   // 狀態列顏色跟著深淺色
   const dark = l.mode === 'dark' || (l.mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $$('meta[name=theme-color]').forEach(m => { m.removeAttribute('media'); m.content = l.theme ? (dark ? '#0e1615' : '#f3f1ec') : (dark ? '#121614' : '#ffffff'); });
+  $$('meta[name=theme-color]').forEach(m => { m.removeAttribute('media'); m.content = dark ? (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#121614') : '#ffffff'; });
   if (typeof S !== 'undefined' && $('#tabbar') && $('#tabbar').children.length) renderDock();
 }
 function saveLook(patch) { const l = Object.assign(getLook(), patch); try { localStorage.setItem('kakeibo-look', JSON.stringify(l)); } catch (e) {} applyLook(l); renderLook(); if (S.page === 'car' || S.page === 'ana' || S.page === 'home') renderPage(); }
 function renderLook() {
   const l = getLook();
   if (!$('#lk-theme')) return;
-  $('#lk-theme').innerHTML = THEMES.map(([k, n, a, b]) => `<button type="button" data-th="${k}" class="${(l.theme || '') === k ? 'on' : ''}"><span class="sw" style="background:linear-gradient(135deg,${a},${b})"></span>${n}</button>`).join('');
+  $('#lk-theme').innerHTML = THEMES.map(([k, n, a, b]) => `<button type="button" data-th="${k}" class="${(l.theme || '') === k ? 'on' : ''}"><span class="sw" style="background:linear-gradient(135deg,${a} 55%,${b} 55%)"></span>${n}</button>`).join('');
   $$('#lk-theme [data-th]').forEach(b => b.onclick = () => saveLook({ theme: b.dataset.th }));
   $$('#lk-mode [data-md]').forEach(b => { b.classList.toggle('on', b.dataset.md === (l.mode || 'auto')); b.onclick = () => saveLook({ mode: b.dataset.md }); });
   $('#lk-glass').checked = !!l.glass;
@@ -4748,8 +4748,9 @@ function renderTwHome(b) {
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.11.2';
+const APP_VER = '4.12';
 const CHANGELOG = [
+  ['4.12', '2026-12-07', ['所有配色都改用 IKURA 介面（白底、窄體大標題、線條分隔）', '各配色只換主色和強調色：深青＋橘、森林＋琥珀橘、夜藍＋朱紅、玫瑰＋桃紅、琥珀＋金黃、石墨＋橘紅', '深色模式也依配色換底色']],
   ['4.11.2', '2026-12-07', ['設定 → AI 新增「測試地圖 Key」，直接顯示 Google 回應的原因和處理方式', '地圖 Key 會自動去掉手機複製時夾帶的看不見字元（需更新 Code.gs）']],
   ['4.11.1', '2026-12-07', ['查詢店家：地圖 Key 無效時自動改用 AI 搜尋，不會直接失敗（需更新 Code.gs）', '設定 → AI 可以清除地圖 Key']],
   ['4.11', '2026-12-07', ['新增「代購」：整筆或單一品項都可以設成代購，不算進日常開銷', '品項右邊點「代」就是代購；同一張收據有代購和自己用的，會自動拆成兩筆', '明細列表會標「代購」，搜尋「代購」可以找出全部（要同步到試算表需更新 Code.gs）']],
