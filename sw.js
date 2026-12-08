@@ -1,5 +1,5 @@
 // 離線快取：App 本體快取在手機上，沒有網路也能開啟
-const VERSION = 'kakeibo-v4.13.0';
+const VERSION = 'kakeibo-v4.13.1';
 const SHELL = ['./', './index.html', './css/app.css', './js/core.js', './js/home-list.js', './js/entry.js', './js/ledger.js', './js/features.js', './js/settings.js', './js/assets.js', './js/boot.js', './js/ja.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './car.jpg'];
 
 self.addEventListener('install', e => {

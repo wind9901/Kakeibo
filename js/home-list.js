@@ -503,12 +503,6 @@ function renderAna() {
   const months = []; for (let i = 11; i >= 0; i--) months.push(addMonths(ym, -i));
   const ms = months.map(monthStats);
   const am = accMap();
-  const pay = months.map(m => { const r = { card: 0, cash: 0, other: 0 }; RT().forEach(t => {
-    if (t.type !== '支出' || !isDaily(t) || !inCycle(t, m)) return;
-    const ty = am[t.account] ? am[t.account].type : '';
-    if (ty === '信用卡') r.card += t.jpy; else if (ty === '現金') r.cash += t.jpy; else r.other += t.jpy;
-  }); return r; });
-
   barChart($('#ch-month'), {
     labels: months.map(m => Number(m.slice(5)) + '月'), full: months.map(monthLabel),
     series: [{ name: '收入', color: C.inc, values: ms.map(s => s.income) }, { name: '支出', color: C.exp, values: ms.map(s => s.expense) }],
@@ -525,14 +519,19 @@ function renderAna() {
     { name: '本月', color: C.exp, values: cum(ym, cur), endDot: true },
   ] });
 
-  // 支付方式
-  const p = pay[11], pt = p.card + p.cash + p.other;
-  $('#a-pay').innerHTML = pt ? `<div class="stack-bar">${[[p.card, C.inc], [p.cash, C.exp], [p.other, C.vio]].filter(x => x[0] > 0).map(x => `<div style="width:${x[0] / pt * 100}%;background:${x[1]}"></div>`).join('')}</div>
-    ${[['信用卡', p.card, C.inc, 'card'], ['現金', p.cash, C.exp, 'cash'], ['電子錢包・銀行', p.other, C.vio, 'other']].map(x => `<div class="stat-row ${x[1] ? 'drill' : ''}" ${x[1] ? `data-dg="${x[3]}"` : ''}><span><span class="sw" style="background:${x[2]}"></span>${x[0]}</span><span class="num"><b>${rm(x[1])}</b> <span class="faint">${Math.round(x[1] / pt * 100)}%</span>${x[1] ? ' <span class="chev">›</span>' : ''}</span></div>`).join('')}`
-    : '<div class="empty" style="padding:12px">本月尚無支出</div>';
-  barChart($('#ch-pay'), { labels: months.map(m => Number(m.slice(5)) + '月'), full: months.map(monthLabel), stacked: true, height: 150, series: [
-    { name: '信用卡', color: C.inc, values: pay.map(x => x.card) }, { name: '現金', color: C.exp, values: pay.map(x => x.cash) }, { name: '電子錢包・銀行', color: C.vio, values: pay.map(x => x.other) },
-  ] });
+  // 支出分類：近 12 個月，前 5 大分類＋其他，疊在同一根柱子
+  const tot = {};
+  ms.forEach(m => Object.entries(m.byCat || {}).forEach(([k, v]) => { tot[k] = (tot[k] || 0) + v; }));
+  const top = Object.entries(tot).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
+  const PAL = [C.exp, C.inc, C.vio, '#d98a1c', '#2b8a9e'];
+  const cs = top.map((k, i) => ({ name: k, color: PAL[i], values: ms.map(m => (m.byCat || {})[k] || 0) }));
+  const rest = ms.map(m => Object.entries(m.byCat || {}).reduce((a, [k, v]) => a + (top.includes(k) ? 0 : v), 0));
+  const oth = cs.find(x => x.name === '其他');
+  if (oth) { oth.values = oth.values.map((v, i) => v + rest[i]); oth.color = C.ink3; }
+  else if (rest.some(v => v > 0)) cs.push({ name: '其他', color: C.ink3, values: rest });
+  $('#a-catLeg').innerHTML = cs.length ? cs.map(x => `<span class="drill" data-dc="${esc(x.name === '其他' && !top.includes('其他') ? '' : x.name)}"><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join('') : '';
+  if (cs.length) barChart($('#ch-pay'), { labels: months.map(m => Number(m.slice(5)) + '月'), full: months.map(monthLabel), stacked: true, height: 170, series: cs });
+  else $('#ch-pay').innerHTML = '<div class="empty" style="padding:12px">還沒有支出紀錄</div>';
 
   // 台幣
   $('#a-twdCard').classList.toggle('hidden', !cur.twd);
@@ -561,7 +560,7 @@ function renderAna() {
       <div><div class="nm"><span>${esc(k)}</span><small>${Math.round(v / cur.expense * 100)}%</small></div><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div></div></div>
       <div class="v num">${rm(v)}${ch ? `<small class="${ch[0] === '▲' ? 'exp' : 'inc'}">${ch}</small>` : ''}</div><span class="chev">›</span></div>`;
   }).join('') : `<div class="empty" style="padding:12px">${fsel.length ? '選取的分類本月沒有支出' : '本月尚無支出'}</div>`;
-  $$('#a-pay [data-dg]').forEach(x => x.onclick = () => openDrill({ ym, group: x.dataset.dg }));
+  $$('#a-catLeg [data-dc]').forEach(x => { if (x.dataset.dc) x.onclick = () => openDrill({ ym, cat: x.dataset.dc }); });
   $$('#a-cats [data-dc]').forEach(x => x.onclick = () => openDrill({ ym, cat: x.dataset.dc }));
 
   const stores = Object.entries(cur.byStore).sort((a, b) => b[1].total - a[1].total).slice(0, 6);
