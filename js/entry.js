@@ -792,7 +792,8 @@ async function handleReceiptFiles(files) {
   if (!canOnline() && !S.prefs.queuePhotos) return toast(navigator.onLine ? '請先到設定連線 Google 試算表' : '離線中：請手動輸入，或在設定開啟「離線時暫存收據」', 3500);
   if (files.length > 20) { toast('一次最多 20 張，先處理前 20 張', 3000); files = files.slice(0, 20); }
   const n = files.length, errs = [], imgs = [];
-  busy(true, `準備 ${n} 張收據`, '', true);
+  // 背景辨識：不擋畫面，提示條顯示進度；完成後自動打開確認清單，或在忙別的時用提示通知
+  const pill = aiPill(`準備 ${n} 張收據`);
   for (const [i, f] of files.entries()) {
     const isPdf = f.type === 'application/pdf';
     try {
@@ -800,9 +801,9 @@ async function handleReceiptFiles(files) {
       imgs.push({ i, name: f.name, mime: isPdf ? 'application/pdf' : 'image/jpeg', b64: isPdf ? await readB64(f) : await compress(f, 2000, .85) });
     } catch (e) { errs.push({ name: f.name || `第 ${i + 1} 張`, msg: e.message }); }
   }
-  if (!canOnline()) { busy(false); for (const x of imgs) await DB.put('photos', { id: newId(), b64: x.b64, mime: x.mime, created: Date.now() + x.i }); await reload(); renderPage(); return toast(`${imgs.length} 張已暫存，連線後自動辨識`, 3000); }
+  if (!canOnline()) { pill.done(); for (const x of imgs) await DB.put('photos', { id: newId(), b64: x.b64, mime: x.mime, created: Date.now() + x.i }); await reload(); renderPage(); return toast(`${imgs.length} 張已暫存，連線後自動辨識`, 3000); }
   let done = 0; const got = [];
-  busy(true, `AI 辨識 ${n} 張收據`, `0 / ${imgs.length} 完成`, true);
+  pill.set(`AI 辨識收據 0／${imgs.length}`);
   let k = 0;
   const worker = async () => {
     while (k < imgs.length) {
@@ -814,14 +815,16 @@ async function handleReceiptFiles(files) {
         got.push({ i: x.i, id });
       } catch (e) { errs.push({ name: x.name || `第 ${x.i + 1} 張`, msg: e.message }); }
       x.b64 = null;
-      $('#busySub').textContent = `${++done} / ${imgs.length} 完成`;
+      pill.set(`AI 辨識收據 ${++done}／${imgs.length}`);
     }
   };
   await Promise.all([worker(), worker()]);
-  busy(false);
+  pill.done();
   await reload(); renderPage();
-  S.multi = { ids: got.sort((a, b) => a.i - b.i).map(x => x.id), errs };
-  openMulti();
+  const show = () => { S.multi = { ids: got.sort((a, b) => a.i - b.i).map(x => x.id), errs }; openMulti(); };
+  const busyNow = $$('.sheet.on').length || $('#dlg').classList.contains('on') || document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (busyNow) toastAct(`${got.length} 張收據辨識完成${errs.length ? `（${errs.length} 張失敗）` : ''}`, '查看', show, 10000);
+  else show();
 }
 function openMulti() {
   if (!S.multi) return;

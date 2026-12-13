@@ -202,7 +202,7 @@ function aiPill(label) {
   el.classList.add('on');
   const tick = setInterval(() => { const sec = Math.round((Date.now() - t0) / 1000); $('#aiPillS').textContent = sec + ' 秒' + (sec > 30 ? '・較慢，請稍候' : ''); }, 1000);
   $('#aiPillS').textContent = '可以繼續操作';
-  return { done() { clearInterval(tick); aiJobs = Math.max(0, aiJobs - 1); if (!aiJobs) el.classList.remove('on'); else $('#aiPillT').textContent = `AI 辨識中（${aiJobs} 件）`; } };
+  return { set(t) { if (aiJobs === 1) $('#aiPillT').textContent = t; }, done() { clearInterval(tick); aiJobs = Math.max(0, aiJobs - 1); if (!aiJobs) el.classList.remove('on'); else $('#aiPillT').textContent = `AI 辨識中（${aiJobs} 件）`; } };
 }
 function toastAct(msg, label, fn, ms) {
   const t = $('#toast'); t.textContent = msg;
