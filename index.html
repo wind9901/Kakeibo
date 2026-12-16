@@ -381,8 +381,11 @@
     </div>
 </div>
 <div class="set-pane" data-pane="budget">
+  <div class="btn-row" style="margin-top:10px"><button class="btn sec" id="bud-auto"><span data-icon="sparkles"></span> 自動設定（一年中位數）</button></div>
+  <div class="sec-note">依過去 12 個月（不含本期）每個分類每月花費的中位數，自動填上限並取整數。偶爾一次的大筆支出不會拉高上限。</div>
   <div class="set-h" id="bud-reg"></div>
   <div class="form-group" id="bud-list"></div>
+  <button class="btn sec hidden" id="bud-clear" style="margin:10px 0">清除全部上限</button>
   <div class="sec-note" style="margin-bottom:10px">每個分類填一個每月上限，空白＝不限。用到 80% 和超過上限時，記帳後會提醒；首頁也會顯示本期還剩多少。日本區和台灣區分開設定，切換區域後再來這裡設另一區。</div>
 </div>
 <div class="set-pane" data-pane="look">
