@@ -3,7 +3,7 @@
 'use strict';
 // ---------- 設定 ----------
 // ---------- 設定（Apple 風格：左側選單、右側內容）----------
-const SET_TITLES = { conn: '連線與同步', ai: 'AI 辨識', acc: '帳戶', cat: '記帳分類', period: '記帳區間', look: '外觀', import: '匯入資料', offline: '離線', about: '其他', log: '版本更新紀錄', brokers: '股票帳戶' };
+const SET_TITLES = { conn: '連線與同步', ai: 'AI 辨識', acc: '帳戶', cat: '記帳分類', period: '記帳區間', budget: '每月支出上限', look: '外觀', import: '對帳・匯入明細', offline: '離線', about: '其他', log: '版本更新紀錄', brokers: '股票帳戶' };
 const setWide = () => matchMedia('(min-width: 700px)').matches;
 function showPane(p, title, back) {
   S.setPane = p; if (p === 'dyn') S.dynBack = back || 'acc';
@@ -68,7 +68,8 @@ function fillSetNav() {
     conn: !S.conn.url ? '未連線' : navigator.onLine ? (pendingCount() ? pendingCount() + ' 筆待同步' : '已同步') : '離線',
     ai: st ? (st.provider === 'claude' ? 'Claude' : 'Gemini') + (st.hasKey ? '' : '・未設定') : '',
     acc: S.meta.accounts.length + ' 個', cat: (cats('支出').length + cats('收入').length + cats('振替').length) + ' 個',
-    period: monthStartDay() === 1 ? '每月 1 日' : `每月 ${monthStartDay()} 日`, import: '', log: 'v' + APP_VER, brokers: brokerList().length ? brokerList().length + ' 個' : '', offline: S.prefs.queuePhotos ? '開啟' : '關閉', about: '',
+    budget: Object.keys(budgets()).length ? Object.keys(budgets()).length + ' 個分類' : '',
+    period: monthStartDay() === 1 ? '每月 1 日' : `每月 ${monthStartDay()} 日${monthShift() ? '・遇假日提前' : ''}`, import: '', log: 'v' + APP_VER, brokers: brokerList().length ? brokerList().length + ' 個' : '', offline: S.prefs.queuePhotos ? '開啟' : '關閉', about: '',
   };
   Object.keys(nv).forEach(k => { const el = $('#nv-' + k); if (el) el.textContent = nv[k]; });
 }
@@ -142,6 +143,7 @@ function openSettings(arg) {
   $('#p-queue').checked = !!S.prefs.queuePhotos;
   renderAccMgr();
   $('#ms-day').innerHTML = Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === monthStartDay() ? 'selected' : ''}>${i + 1} 日</option>`).join('');
+  $('#ms-shift').checked = monthShift(); renderMsPreview(); renderBudgetPane();
   renderCatMgr(); fillSetNav();
   const wasOpen = $('#sh-set').classList.contains('on');
   openSheet('set');
@@ -183,8 +185,8 @@ function editAccountPane(name) {
     </div>
     <div class="sec-note">收據上印的卡號末 4 碼或付款方式（例：楽天ペイ、iD、Apple Pay）符合時，AI 辨識會自動記到這個帳戶，都可以加好幾組。${builtinKeys(a).length ? '灰色的是內建關鍵字。' : ''}</div>
     <div id="ae-twdBox" class="${(a.currency || 'JPY') === 'JPY' ? '' : 'hidden'}">
-      <div class="form-group"><div class="frow"><div class="grow">台灣發行的卡<small>日幣消費旁邊備註當天匯率換算的台幣</small></div><label class="switch"><input type="checkbox" id="ae-twd" ${wantsTwd(a) ? 'checked' : ''}><span></span></label></div>
-        <div class="frow" id="ae-dispRow"><label>顯示幣別</label><select id="ae-disp"><option value="">日幣（記帳用的金額）</option><option value="TWD" ${dispCur(a) === 'TWD' ? 'selected' : ''}>台幣（依消費日匯率換算）</option></select></div></div>
+      <div class="form-group"><div class="frow"><div class="grow">台灣發行的卡<small>日圓消費旁邊備註當天匯率換算的台幣</small></div><label class="switch"><input type="checkbox" id="ae-twd" ${wantsTwd(a) ? 'checked' : ''}><span></span></label></div>
+        <div class="frow" id="ae-dispRow"><label>顯示幣別</label><select id="ae-disp"><option value="">日圓（記帳用的金額）</option><option value="TWD" ${dispCur(a) === 'TWD' ? 'selected' : ''}>台幣（依消費日匯率換算）</option></select></div></div>
       <div class="sec-note">選台幣時，首頁、帳戶明細、本期已使用與額度都用台幣顯示，每筆依消費日當天匯率換算；記帳仍然用日幣。台灣的卡信用額度請填台幣。</div>
     </div>
     <div class="sec-note">改餘額會調整期初餘額，讓目前餘額等於你輸入的數字（校正）。${a.type === '信用卡' ? '信用卡請填未繳金額的負數。' : ''}${n ? '<br>這個帳戶有 ' + n + ' 筆紀錄，改名稱時紀錄會一起更新。' : ''}</div>
@@ -353,7 +355,7 @@ function deleteAccountPane(name) {
     <button class="btn sec" id="ad-move">移轉 ${n} 筆紀錄並刪除帳戶</button>
     <div class="set-h">連同紀錄一起刪除</div>
     <button class="btn danger" id="ad-all">${icon('trash')}刪除帳戶和 ${n} 筆紀錄</button>
-    <div class="sec-note" style="margin-top:8px">振替紀錄只要有一邊是這個帳戶，就會整筆刪除。試算表上的資料也會一起刪除，無法復原。</div>`
+    <div class="sec-note" style="margin-top:8px">轉帳紀錄只要有一邊是這個帳戶，就會整筆刪除。試算表上的資料也會一起刪除，無法復原。</div>`
     : `<div class="card"><b>確定刪除帳戶「${esc(name)}」？</b><div class="sec-note" style="margin:6px 0 0">這個帳戶沒有任何紀錄。</div></div><button class="btn danger" id="ad-empty">${icon('trash')}刪除帳戶</button>`, 'acc');
   const done = async (msg) => { await reload(); toast(msg); renderPage(); renderSync(); sync(); renderAccMgr(); fillSetNav(); showPane('acc'); };
   if ($('#ad-empty')) $('#ad-empty').onclick = async () => {
@@ -385,7 +387,7 @@ function newAccountPane(tag) {
       <div class="frow"><label>標籤</label><select id="na-type">${typeOptions(tag || '銀行')}</select></div>
       <div class="frow"><label>幣別</label><select id="na-cur"><option value="JPY">日圓 JPY</option><option value="TWD">台幣 TWD</option></select></div>
       <div class="frow"><label>目前餘額</label><input id="na-init" type="text" inputmode="decimal" placeholder="信用卡填未繳金額的負數"></div>
-    </div><div class="sec-note">Point卡請填點數換算的金額（1 點 = 1 圓就直接填點數）。</div>
+    </div><div class="sec-note">Point卡請填點數換算的金額（1 點 = 1 日圓就直接填點數）。</div>
     <button class="btn" id="na-add">${icon('check')}新增帳戶</button>`, 'acc');
   $('#na-type').onchange = async e => { if (e.target.value !== '__new') return; const t = await addTag(); $('#na-type').innerHTML = typeOptions(t || '銀行'); };
   $('#na-add').onclick = addAccount;

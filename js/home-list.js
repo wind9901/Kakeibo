@@ -222,6 +222,7 @@ function renderHome() {
   $$('#accScroll [data-acc]').forEach(c => c.onclick = () => { if (accDragJustEnded) return; openAccount(c.dataset.acc); });
   enableAccDrag();
 
+  renderBudgetCard(ym);
   const top = Object.entries(cur.byCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const mx = Math.max(1, ...top.map(x => x[1]));
   $('#h-cats').innerHTML = top.length ? top.map(([k, v]) => `<div class="cbar drill" data-dc="${esc(k)}"><div class="ico" style="background:${hashTint(k)}">${catInfo('支出', k).icon}</div>

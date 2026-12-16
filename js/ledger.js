@@ -40,7 +40,7 @@ function openDetail(id) {
   }
   // 只能看的資訊
   const info = [];
-  if (t.currency !== 'JPY') info.push(['日幣金額', yen(t.jpy)], ['匯率', `1 NT$ = ${t.rate} 円${t.rateEstimated ? '（估算）' : ''}`]);
+  if (t.currency !== 'JPY') info.push(['日圓金額', yen(t.jpy)], ['匯率', `1 NT$ = ${t.rate} 円${t.rateEstimated ? '（估算）' : ''}`]);
   else if (Number(t.twd) > 0 && wantsTwd(acc)) info.push(['台幣換算', `${money(t.twd, 'TWD')}（1 NT$ ≈ ${(t.jpy / t.twd).toFixed(3)} 円）`]);
   if (instN(t)) {
     const paid = acc ? Math.min(instN(t), Math.max(0, monthsBetween(cardKey(acc, t.date), cardKey(acc, today())))) : 0;
@@ -456,7 +456,7 @@ function openAccount(name, period, kind) {
       ${c.limit ? `<div class="limit-bar ${pct > 85 ? 'warn' : ''}"><div style="width:${pct}%"></div></div>
       <div class="faint num" style="font-size:12px;display:flex;justify-content:space-between"><span>總額度 ${money(c.limit, cur)}</span><span>可用額度 <b class="${c.left < 0 ? 'exp' : ''}">${money(c.left, cur)}</b></span></div>` : ''}
       ${insts.length ? `<div class="faint" style="font-size:12px;margin-top:6px">分期中 ${insts.length} 筆・未到期 ${money(insts.reduce((s2, x) => s2 + x.left, 0), cur)}</div>` : ''}
-      <div class="faint" style="font-size:11.5px;margin-top:6px">可用額度＝總額度 − 還沒扣款的所有消費 − 之後的分期。卡片公司是依「入帳日」分期，月底的消費可能晚入帳、算到下一期；拿到帳單後按「輸入帳單金額」就會跟帳單一致。和卡片 App 的可用額度不同時，多半是有消費還沒記錄，可以用「比對明細」補上。</div>
+      <div class="faint" style="font-size:11.5px;margin-top:6px">可用額度＝總額度 − 還沒扣款的所有消費 − 之後的分期。卡片公司是依「入帳日」分期，月底的消費可能晚入帳、算到下一期；拿到帳單後按「輸入帳單金額」就會跟帳單一致。和卡片 App 的可用額度不同時，多半是有消費還沒記錄，可以用「對帳」補上。</div>
     </div>` : closeDayOf(a) || c.limit ? `<div class="card">
       <div class="faint" style="font-size:12.5px">本期已使用（${fmtMD(c.from)} – ${fmtMD(c.to)}・每月 ${closeDayOf(a) === 31 ? '月底' : closeDayOf(a) + ' 日'}結帳）</div>
       <div class="num" style="font-size:24px;font-weight:800;margin-top:2px">${money(c.used, cur)}</div>
@@ -476,20 +476,20 @@ function openAccount(name, period, kind) {
   }).join('')}</div>`).join('');
   const isIC = /suica|pasmo|icoca|kitaca|sapica|manaca|toica|nimoca|sugoca|はやかけん|pitapa/i.test(name) || a.type === '電子錢包';
   $('#acc-edit').classList.remove('hidden');
-  openSheet('acc', name, `
-    ${a.currency === 'JPY' && wantsTwd(a) ? `<div class="seg" id="acc-cur" style="margin:8px 0 0"><button class="${tw ? '' : 'on'}" data-acur="JPY">¥ 日幣</button><button class="${tw ? 'on' : ''}" data-acur="TWD">NT$ 台幣</button></div>` : ''}
+  openSheet('acc', name, `<div class="acc-view">
+    ${a.currency === 'JPY' && wantsTwd(a) ? `<div class="seg" id="acc-cur" style="margin:8px 0 0"><button class="${tw ? '' : 'on'}" data-acur="JPY">¥ 日圓</button><button class="${tw ? 'on' : ''}" data-acur="TWD">NT$ 台幣</button></div>` : ''}
     <div class="card" style="margin-top:8px"><div class="faint" style="font-size:12.5px">${esc(a.type)}${cur === 'TWD' ? '・台幣' : ''}・目前餘額${tw ? '（依各筆消費日匯率換算）' : ''}</div>
       <div class="num" style="font-size:30px;font-weight:800;margin:2px 0 4px" ${a.type === '信用卡' && bal < 0 ? 'class="exp"' : ''}>${money(bal, cur)}</div>
       ${a.type === '信用卡' ? `<div class="hint" style="margin:0">${bal < 0 ? '未繳金額 ' + money(-bal, cur) : '目前沒有未繳金額'}</div>` : ''}</div>
     ${cardHtml}
     <div class="msw" style="margin-bottom:10px"><button data-ap="-1">${icon('chevL')}</button><b>${perLabel}</b><button data-ap="1">${icon('chevR')}</button></div>
     <div class="chips"><button class="chip ${per === 'all' ? 'on' : ''}" data-ap="all">全部期間</button><button class="chip ${per !== 'all' ? 'on' : ''}" data-ap="now">${isCard ? '本期帳單' : '本期'}</button></div>
-    <div class="seg" id="acc-kind" style="margin-bottom:10px">${['全部', '支出', '收入', '振替'].map(k => `<button class="${k === kd ? 'on' : ''}" data-ak="${k}">${k}${k === '全部' ? '' : `<small class="faint" style="margin-left:3px">${kCount(k)}</small>`}</button>`).join('')}</div>
+    <div class="seg" id="acc-kind" style="margin-bottom:10px">${['全部', '支出', '收入', '振替'].map(k => `<button class="${k === kd ? 'on' : ''}" data-ak="${k}">${TL(k)}${k === '全部' ? '' : `<small class="faint" style="margin-left:3px">${kCount(k)}</small>`}</button>`).join('')}</div>
     ${kd === '全部' ? `<div class="card sum3"><div><small>流入</small><b class="num inc">${money(pin, cur)}</b></div><div><small>流出</small><b class="num exp">${money(pout, cur)}</b></div><div><small>筆數</small><b class="num">${list.length}</b></div></div>`
       : `<div class="card sum3"><div><small>${kd}合計</small><b class="num ${kd === '支出' ? 'exp' : kd === '收入' ? 'inc' : ''}">${money(kd === '收入' ? pin : kd === '支出' ? pout : pin + pout, cur)}</b></div><div><small>筆數</small><b class="num">${list.length}</b></div><div><small>平均每筆</small><b class="num">${money(list.length ? Math.round((kd === '收入' ? pin : kd === '支出' ? pout : pin + pout) / list.length) : 0, cur)}</b></div></div>`}
     <div class="btn-row" style="margin-bottom:12px"><button class="btn sec" data-aa="new">${icon('plus')}用這個帳戶記一筆</button>${isIC ? (hasNFC() ? `<button class="btn sec" data-aa="nfc">${icon('nfc', 'ii')} 感應卡片</button>` : `<button class="btn sec" data-aa="ic">${icon('train', 'ii')} 匯入履歷截圖</button>`) : (a.type === '信用卡' || a.type === '銀行') ? `<button class="btn sec" data-aa="rec">${icon('doc', 'ii')} 對帳</button>` : a.type === '貸款' ? `<button class="btn sec" data-aa="loan">${icon('home', 'ii')} 貸款設定</button>` : `<button class="btn sec" data-aa="cal">校正餘額</button>`}</div>
     <div class="btn-row" style="margin:-4px 0 12px">${(a.type === '信用卡' || a.type === '銀行' || a.type === '貸款') ? `<button class="btn sec" data-aa="cal">校正餘額</button>` : ''}<button class="btn sec" data-aa="exp">${icon('download', 'ii')} 匯出明細</button></div>
-    ${rowsHtml || `<div class="card empty"><span class="em">${icon('inbox')}</span>這段期間沒有紀錄</div>`}`);
+    ${rowsHtml || `<div class="card empty"><span class="em">${icon('inbox')}</span>這段期間沒有紀錄</div>`}</div>`);
   const root = $('#acc-body');
   bindTx(root);
   $$('[data-ap]', root).forEach(b => b.onclick = () => {
@@ -559,7 +559,7 @@ function openExport(name, per, kind) {
     <div class="form-group">
       <div class="frow"><label>開始</label><input type="date" id="ex-from" value="${init.from}"></div>
       <div class="frow"><label>結束</label><input type="date" id="ex-to" value="${init.to}"></div>
-      <div class="frow"><label>類型</label><select id="ex-kind">${['全部', '支出', '收入', '振替'].map(k => `<option ${k === (kind || '全部') ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div class="frow"><label>類型</label><select id="ex-kind">${['全部', '支出', '收入', '振替'].map(k => `<option value="${k}" ${k === (kind || '全部') ? 'selected' : ''}>${TL(k)}</option>`).join('')}</select></div>
       <div class="frow"><div class="grow">包含品項明細<small>每個品項各占一列</small></div><label class="switch"><input type="checkbox" id="ex-items"><span></span></label></div>
     </div>
     <div class="card" id="ex-sum" style="font-size:14px"></div>
@@ -601,7 +601,7 @@ function exportRows(a, from, to, kind) {
 function exportCSV(a, rows, withItems) {
   const twd = wantsTwd(a) && a.currency === 'JPY';
   const q = v => { const x = v == null ? '' : String(v); return /[",\r\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
-  const head = ['日期', '類型', '分類', '子分類', '店家', '備註', `金額（${a.currency === 'TWD' ? '台幣' : '日幣'}）`, '帳戶餘額', '對方帳戶', '原幣', '原幣金額',
+  const head = ['日期', '類型', '分類', '子分類', '店家', '備註', `金額（${a.currency === 'TWD' ? '台幣' : '日圓'}）`, '帳戶餘額', '對方帳戶', '原幣', '原幣金額',
     ...(twd ? ['台幣換算'] : []), '分期', '出差', '計入日常', '來源'];
   if (withItems) head.push('品名', '數量', '品項小計', '品項分類');
   const lines = [head];
@@ -1330,7 +1330,7 @@ function renderBatch() {
       <div class="frow"><label>帳戶</label><select id="bt-acc">${accOpt(target)}</select></div>
       ${hasCharge ? `<div class="frow"><label>儲值來源</label><select id="bt-src">${accOpt(src)}</select></div>` : ''}
     </div>
-    ${hasCharge ? '<div class="hint">儲值會記成「振替」：從儲值來源轉到這個帳戶，不算支出。</div>' : ''}
+    ${hasCharge ? '<div class="hint">儲值會記成「轉帳」：從儲值來源轉到這個帳戶，不算支出。</div>' : ''}
     <div class="form-group">${r.transactions.map((t, i) => {
       if (t._chk == null) t._chk = !t._dup;
       const ty = t.kind === 'charge' ? '振替' : t.direction === 'in' ? '收入' : '支出';
@@ -1340,7 +1340,7 @@ function renderBatch() {
       <button class="bt-pen" data-be="${i}" aria-label="編輯這筆">${icon('pencil')}</button></div>`;
       if (S.batch.edit !== i) return row;
       return row + `<div class="bt-edit" data-bed="${i}">
-        <div class="seg" id="bte-type">${['支出', '收入', '振替'].map(x => `<button type="button" class="${x === ty ? 'on' : ''}" data-bty="${x}">${x}</button>`).join('')}</div>
+        <div class="seg" id="bte-type">${['支出', '收入', '振替'].map(x => `<button type="button" class="${x === ty ? 'on' : ''}" data-bty="${x}">${TL(x)}</button>`).join('')}</div>
         <div class="form-group" style="margin:10px 0">
           <div class="frow"><label>日期</label><input type="date" id="bte-date" value="${esc(t.date)}"></div>
           <div class="frow"><label>店家</label><input id="bte-desc" value="${esc(t.desc || '')}" placeholder="店家或說明"></div>

@@ -179,6 +179,7 @@ function bind() {
   $('#tag-new').onclick = async () => { const t = await addTag(); if (t) { S.mgrTab = t; renderAccMgr(); } };
   $('#lnkAccAdd').onclick = () => openAccountEditor(S.accTab !== '全部' ? S.accTab : '');
   $('#ms-day').onchange = e => setMonthStart(e.target.value);
+  $('#ms-shift').onchange = e => setMonthShift(e.target.checked);
   $('#catMgrSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.catMgrType = b.dataset.ct; renderCatMgr(); };
   $('#nc-add').onclick = async () => { if (await addCategory(S.catMgrType || '支出', $('#nc-name').value, $('#nc-icon').dataset.v)) { $('#nc-name').value = ''; renderCatMgr(); } };
   $('#nc-pick').innerHTML = iconPicker('nc-icon'); bindPicker($('#nc-pick'));

@@ -159,7 +159,7 @@ function setType(t, keepCat) {
   onAccChange(); onCatChange();
 }
 function renderCats() {
-  $('#e-cats').innerHTML = cats(E.type).map(c => `<button class="cat ${c.name === E.category ? 'on' : ''}" data-c="${esc(c.name)}"><div class="ico" style="background:${hashTint(c.name)}">${catInfo(E.type, c.name).icon}</div><span>${esc(c.name)}</span></button>`).join('') +
+  $('#e-cats').innerHTML = cats(E.type).filter(c => c.name !== 'ふるさと納税' || REG() === 'jp' || c.name === E.category).map(c => `<button class="cat ${c.name === E.category ? 'on' : ''}" data-c="${esc(c.name)}"><div class="ico" style="background:${hashTint(c.name)}">${catInfo(E.type, c.name).icon}</div><span>${esc(c.name)}</span></button>`).join('') +
     `<button class="cat add" id="e-catAdd"><div class="ico">＋</div><span>新增</span></button>`;
   $('#e-catAdd').onclick = () => openCategoryEditor(E.type);
   $$('#e-cats .cat[data-c]').forEach(b => b.onclick = () => {
@@ -193,7 +193,7 @@ function onAccChange() {
   let h = '';
   if (E.type === '振替') {
     const p = TRANSFER_PRESETS[E.category];
-    h = (p ? p[2] + '。' : '') + '振替只在帳戶間移動金額，不算收入或支出。';
+    h = (p ? p[2] + '。' : '') + '轉帳只在帳戶間移動金額，不算收入或支出。';
   } else if (from && from.type === '信用卡' && E.currency === 'TWD') h = '用日本信用卡刷台幣，會以當天匯率換算成日圓記在卡上。';
   $('#e-tHint').textContent = h; $('#e-tHint').classList.toggle('hidden', !h);
   updateConv(); updInst();
@@ -535,6 +535,7 @@ async function saveEntry(opt) {
     const cat = items.length && items.every(it => it.category === items[0].category) ? items[0].category : E.category;
     txs = [mk(E.editId || newId(), amount, cat, items, E.group, items.length && items.every(it => it.proxy))];
   }
+  const bSnap = budgetSnap(txs);
   try {
     for (let i = 0; i < txs.length; i++) await localSaveTx(txs[i], i === 0 && !!E.editId && !E.wasPending);
     if (E.draftId) { await DB.del('drafts', E.draftId); await reload(); }
@@ -544,7 +545,7 @@ async function saveEntry(opt) {
     closeSheet('entry');
     toast(`✓ 已記錄 ${money(amount, E.currency)}${txs.length > 1 ? `（拆成 ${txs.length} 筆）` : ''}${trip ? '・出差' : ''}${txs.some(x => x.proxy) ? '・代購' : ''}${navigator.onLine ? '' : '（離線，稍後同步）'}`);
     renderPage(); renderSync();
-    sync();
+    sync(); showBudgetAlert(bSnap);
     const left = multiLeft();
     if (E.draftId && left.length) setTimeout(openMulti, 500);
     else if (E.draftId && S.drafts.length) setTimeout(() => openDraft(S.drafts[0]), 600);

@@ -1180,3 +1180,41 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 .feat .fl small { font-size: 12px; color: var(--ink-3); }
 .feat .chev { color: var(--ink-3); font-size: 18px; }
 .search-feats { margin-bottom: 10px; }
+/* ===== 每月支出上限 ===== */
+.bud { padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.bud:last-child { border-bottom: 0; }
+.bud-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14.5px; }
+.bud-h .nm { font-weight: 600; }
+.bud-h .v { font-weight: 650; }
+.bud-h small { color: var(--ink-3); font-weight: 500; }
+.bud .track { height: 6px; border-radius: 3px; background: var(--surface-2); margin: 6px 0 4px; overflow: hidden; }
+.bud .fill { height: 100%; border-radius: 3px; background: var(--ink-2); }
+.bud.warn .fill { background: #d98a1c; }
+.bud.over .fill { background: var(--red, #c8102e); }
+.bud.over .bud-s { color: var(--red, #c8102e); font-weight: 600; }
+.bud-s { font-size: 12px; color: var(--ink-3); }
+/* ===== 設定頁：跟 IKURA 一致（線條分隔、單色圖示、窄體粗標題）===== */
+html[data-skin] .set-item i { background: var(--brand); }
+html[data-skin] .set-item i svg.i { color: #fff; }
+html:not([data-skin]) .set-nav-h h2 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 34px; line-height: .95; letter-spacing: -.005em; color: var(--ink); }
+html:not([data-skin]) .set-nav-h h2::after { content: "."; }
+html:not([data-skin]) .set-main-h h2 { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 20px; color: var(--ink); }
+html:not([data-skin]) .set-back { color: var(--ink); font-weight: 500; }
+html:not([data-skin]) .set-group { background: transparent; box-shadow: none; border-radius: 0; border-top: 2px solid var(--ink); margin: 18px 0 0; }
+html:not([data-skin]) .set-item { padding: 0 2px; min-height: 52px; }
+html:not([data-skin]) .set-item + .set-item::before { left: 40px; }
+html:not([data-skin]) .set-item i { width: 26px; height: 26px; border-radius: 0; background: none; }
+html:not([data-skin]) .set-item i svg.i { color: var(--ink); width: 20px; height: 20px; stroke-width: 1.8; }
+html:not([data-skin]) .set-item .lbl { font-weight: 500; color: var(--ink); }
+html:not([data-skin]) .set-item:active { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+html:not([data-skin]) .set-h { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 17px; color: var(--ink); text-transform: none; letter-spacing: 0; margin: 22px 2px 6px; }
+html:not([data-skin]) .set-pane .form-group, html:not([data-skin]) .set-pane .card { box-shadow: none; }
+html:not([data-skin]) .set-q { border: 0; border-bottom: 1px solid var(--line-2); border-radius: 0; background: transparent; padding: 0 2px; }
+html:not([data-skin]) .set-qh { font-family: "Archivo", "Noto Sans TC", sans-serif; font-variation-settings: 'wdth' 62; font-weight: 900; font-size: 17px; color: var(--ink); letter-spacing: 0; margin: 18px 2px 8px; }
+html:not([data-skin]) .feat-grid { gap: 0 12px; }
+html:not([data-skin]) .featc { border: 0; border-top: 1px solid var(--line-2); border-radius: 0; background: none; align-items: flex-start; text-align: left; padding: 10px 0 12px; min-height: 0; gap: 8px; }
+html:not([data-skin]) .featc svg.i { color: var(--red); width: 20px; height: 20px; }
+html:not([data-skin]) .feat .fi { background: none; width: 26px; border-radius: 0; }
+html:not([data-skin]) .bud .fill { background: var(--ink); }
+html:not([data-skin]) .bud.warn .fill { background: #d98a1c; }
+html:not([data-skin]) .bud.over .fill { background: var(--red); }

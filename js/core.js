@@ -27,6 +27,8 @@ const ICONS = {
   x: 'M6 6l12 12M18 6 6 18',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  palette: 'M12 21a9 9 0 1 1 9-9c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 21zM7.5 11.5h.01M10 7.5h.01M14.5 7.5h.01M17 11h.01',
+  target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01',
   check: 'M5 12l5 5L20 7',
   store: 'M4 10v10h16V10M3 4h18l-1 6H4zM9 20v-6h6v6',
   car: 'M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 17H3v-4l2.2-5.2A1.5 1.5 0 0 1 6.6 7h10.8a1.5 1.5 0 0 1 1.4.8L21 13v4h-2M9 17h6M3 13h18',
@@ -150,17 +152,44 @@ function monthEnd(ym) { const [y, m] = ym.split('-').map(Number); return ym + '-
 const monthLabel = ym => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
 // ---- 每月記帳區間（起始日可自訂，> 15 時以結束月份命名）----
 const monthStartDay = () => Math.min(28, Math.max(1, Number(S.prefs.monthStart) || 1));
+// 日本國定假日（含振替休日、國民の休日）＋銀行休業日 12/31～1/3
+const _hol = {};
+function jpHolidays(y) {
+  if (_hol[y]) return _hol[y];
+  const h = new Set(), d = (m, dd) => y + '-' + pad(m) + '-' + pad(dd);
+  const nthMon = (m, n) => { const f = new Date(y, m - 1, 1).getDay(); return 1 + ((8 - f) % 7) + (n - 1) * 7; };
+  const k = Math.floor((y - 1980) / 4);
+  [d(1, 1), d(1, nthMon(1, 2)), d(2, 11), d(2, 23), d(3, Math.floor(20.8431 + 0.242194 * (y - 1980)) - k), d(4, 29), d(5, 3), d(5, 4), d(5, 5),
+    d(7, nthMon(7, 3)), d(8, 11), d(9, nthMon(9, 3)), d(9, Math.floor(23.2488 + 0.242194 * (y - 1980)) - k), d(10, nthMon(10, 2)), d(11, 3), d(11, 23)].forEach(x => h.add(x));
+  const base = [...h].sort();
+  base.forEach(x => { if (new Date(x + 'T12:00:00').getDay() === 0) { let n = addDays(x, 1); while (h.has(n)) n = addDays(n, 1); h.add(n); } });
+  base.forEach(x => { const n2 = addDays(x, 2); if (h.has(n2) && !h.has(addDays(x, 1)) && new Date(addDays(x, 1) + 'T12:00:00').getDay() !== 0) h.add(addDays(x, 1)); });
+  [d(1, 2), d(1, 3), d(12, 31)].forEach(x => h.add(x));
+  return (_hol[y] = h);
+}
+const isOffDay = ymd => { const w = new Date(ymd + 'T12:00:00').getDay(); return w === 0 || w === 6 || jpHolidays(Number(ymd.slice(0, 4))).has(ymd); };
+const monthShift = () => S.prefs.monthShift !== false;
+/** 區間的起始日：遇週末／假日提前到前一個平日 */
+function cycleStart(ym) {
+  const sd = monthStartDay();
+  const startYm = sd > 15 ? addMonths(ym, -1) : ym;
+  let d = startYm + '-' + pad(sd);
+  if (monthShift()) for (let i = 0; i < 10 && isOffDay(d); i++) d = addDays(d, -1);
+  return d;
+}
 function cycleRange(ym) {
   const sd = monthStartDay();
   if (sd === 1) return { from: ym + '-01', to: monthEnd(ym) };
-  const startYm = sd > 15 ? addMonths(ym, -1) : ym;
-  return { from: startYm + '-' + pad(sd), to: addDays(addMonths(startYm, 1) + '-' + pad(sd), -1) };
+  return { from: cycleStart(ym), to: addDays(cycleStart(addMonths(ym, 1)), -1) };
 }
 function cycleKey(date) {
   const sd = monthStartDay();
   if (sd === 1) return date.slice(0, 7);
   const startYm = Number(date.slice(8, 10)) >= sd ? date.slice(0, 7) : addMonths(date.slice(0, 7), -1);
-  return sd > 15 ? addMonths(startYm, 1) : startYm;
+  let k = sd > 15 ? addMonths(startYm, 1) : startYm;
+  if (date >= cycleStart(addMonths(k, 1))) k = addMonths(k, 1);
+  else if (date < cycleStart(k)) k = addMonths(k, -1);
+  return k;
 }
 const fmtMD = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
 function cycleLabelHtml(ym) {
@@ -310,6 +339,8 @@ async function reload() {
   S.photos = (await DB.all('photos')).length;
 }
 const pendingCount = () => S.ops.length;
+/** 類型顯示名稱（資料仍存「振替」）*/
+const TL = k => k === '振替' ? '轉帳' : k;
 const BASE_TYPES = ['銀行', '信用卡', '現金', '電子錢包', 'Point卡', '貸款'];
 const TYPE_ICON_N = { '銀行': 'bank', '信用卡': 'card', '現金': 'cash', '電子錢包': 'wallet', 'Point卡': 'ticket', '貸款': 'home' };
 const typeIcon = (t, cls) => icon(TYPE_ICON_N[t] || 'tag', cls);
@@ -423,10 +454,11 @@ async function sync(manual) {
     const trips = (d.trips || []).slice();
     rest.filter(o => o.op === 'trip').forEach(o => { const i = trips.findIndex(t => t.id === o.trip.id); if (i >= 0) trips[i] = o.trip; else trips.push(o.trip); });
     const delTrips = new Set(rest.filter(o => o.op === 'tripDel').map(o => o.id));
+    if (!rest.some(o => o.op === 'settings' && o.settings && 'monthShift' in o.settings) && d.settings && typeof d.settings.monthShift === 'boolean' && d.settings.monthShift !== monthShift()) { S.prefs.monthShift = d.settings.monthShift; await persist('prefs'); S.listMonth = S.anaMonth = cycleKey(today()); }
     if (!rest.some(o => o.op === 'settings') && d.settings && d.settings.monthStart && d.settings.monthStart !== S.prefs.monthStart) { S.prefs.monthStart = d.settings.monthStart; await persist('prefs'); S.listMonth = S.anaMonth = cycleKey(today()); }
     if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.accOrder) && d.settings && Array.isArray(d.settings.accOrder) && d.settings.accOrder.length) { S.prefs.accOrder = d.settings.accOrder; await persist('prefs'); }
     if (!rest.some(o => o.op === 'settings' && o.settings && 'defaultPay' in o.settings) && d.settings && d.settings.defaultPay) { S.prefs.defaultPay = d.settings.defaultPay; await persist('prefs'); }
-    for (const k of ['brokers', 'accRegion', 'loans', 'furusato']) {
+    for (const k of ['brokers', 'accRegion', 'loans', 'furusato', 'budgets']) {
       if (!rest.some(o => o.op === 'settings' && o.settings && o.settings[k]) && d.settings && d.settings[k] && typeof d.settings[k] === 'object') { S.prefs[k] = d.settings[k]; await persist('prefs'); }
     }
     if (!rest.some(o => o.op === 'settings' && o.settings && o.settings.cardBills) && d.settings && d.settings.cardBills && typeof d.settings.cardBills === 'object') { S.prefs.cardBills = d.settings.cardBills; await persist('prefs'); }

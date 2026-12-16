@@ -18,8 +18,9 @@ const FEATURES = [
   ['設定', '記帳分類', 'tag', '分類 カテゴリ 子分類', () => openSettings('cat')],
   ['設定', '股票帳戶（券商）', 'trend', '券商 股票帳戶 永豐 Fidelity', () => openSettings('brokers')],
   ['設定', 'AI 與地圖 Key', 'sparkles', 'AI Key Gemini Claude 模型 地圖 Places API 金鑰', () => openSettings('ai')],
-  ['設定', '外觀・配色・頁面順序', 'sparkles', '外觀 配色 主題 深色 淺色 玻璃 dock 順序', () => openSettings('look')],
-  ['設定', '記帳區間（每月起始日）', 'calendar', '區間 起始日 發薪日 月初', () => openSettings('period')],
+  ['設定', '外觀・配色・頁面順序', 'palette', '外觀 配色 主題 深色 淺色 玻璃 dock 順序', () => openSettings('look')],
+  ['設定', '每月支出上限', 'target', '預算 上限 支出上限 提醒 超支 予算 budget', () => openSettings('budget')],
+  ['設定', '記帳區間（每月起始日）', 'calendar', '區間 起始日 發薪日 月初 假日 提前 平日', () => openSettings('period')],
   ['設定', '連線與同步', 'cloud', '同步 連線 試算表 網址 連線碼', () => openSettings('conn')],
   ['設定', '版本更新紀錄', 'history', '版本 更新 紀錄 新功能', () => openSettings('log')],
 ];

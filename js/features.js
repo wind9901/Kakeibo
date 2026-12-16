@@ -302,7 +302,7 @@ async function deleteCategory(type, name) {
   renderCatMgr();
 }
 function openCategoryEditor(type) {
-  openSheet('detail', `新增${type}分類`, `<div class="form-group" style="margin-top:12px">
+  openSheet('detail', `新增${TL(type)}分類`, `<div class="form-group" style="margin-top:12px">
     <div class="frow"><label>名稱</label><input id="qc-name" placeholder="分類名稱"></div></div>
     <div class="set-h">圖示</div><div class="form-group" style="padding:10px">${iconPicker('qc-icon')}</div>
     <button class="btn" id="qc-ok">${icon('check')}新增並使用</button>`);
@@ -319,11 +319,25 @@ async function setMonthStart(v) {
   S.prefs.monthStart = Math.min(28, Math.max(1, Number(v) || 1)); await persist('prefs');
   await DB.put('ops', { op: 'settings', settings: { monthStart: S.prefs.monthStart } }); await reload();
   S.listMonth = S.anaMonth = cycleKey(today()); S.rRef = today();
-  const r = cycleRange(S.listMonth);
+  const r = cycleRange(S.listMonth); renderMsPreview();
   toast(`✓ 每月從 ${S.prefs.monthStart} 日開始・本期 ${fmtMD(r.from)}～${fmtMD(r.to)}`);
   renderPage(); sync();
 }
 
+async function setMonthShift(on) {
+  S.prefs.monthShift = !!on; await persist('prefs');
+  await DB.put('ops', { op: 'settings', settings: { monthShift: S.prefs.monthShift } });
+  S.listMonth = S.anaMonth = cycleKey(today()); S.rRef = today();
+  const r = cycleRange(S.listMonth); renderMsPreview();
+  toast(`✓ ${on ? '遇假日提前' : '固定日期'}・本期 ${fmtMD(r.from)}～${fmtMD(r.to)}`);
+  renderPage(); sync();
+}
+function renderMsPreview() {
+  const el = $('#ms-preview'); if (!el) return;
+  if (monthStartDay() === 1) { el.textContent = '每月 1 日開始時不會提前。'; return; }
+  const k = cycleKey(today());
+  el.innerHTML = '接下來的區間：' + [0, 1, 2].map(i => { const ym = addMonths(k, i), r = cycleRange(ym); return `${Number(ym.slice(5))}月 ${fmtMD(r.from)}～${fmtMD(r.to)}`; }).join('<br>');
+}
 async function calibrate(name) {
   const a = balances().list.find(x => x.name === name);
   if (!a) return;
