@@ -392,7 +392,7 @@ function openEntry(o) {
     Object.assign(E, { editId: t.id, source: t.source || '手動', placeId: t.placeId || '', createdAt: t.createdAt || null, wasPending: !!t._pending });
     setType(t.type); E.category = t.category; renderCats();
     $('#e-acc').value = t.account; if (t.toAccount) $('#e-to').value = t.toAccount;
-    $('#e-amount').value = t.original; $('#e-date').value = t.date; $('#e-toAmt').value = t.toAmount || '';
+    $('#e-amount').value = t.original; $('#e-date').value = t.date; $('#e-toAmt').value = t.toAmount && Number(t.toAmount) !== Number(t.original) ? t.toAmount : '';
     $('#e-store').value = t.store || ''; $('#e-addr').value = t.storeAddress || ''; $('#e-phone').value = t.storePhone || ''; $('#e-note').value = t.note || '';
     $('#e-sub').value = t.sub || ''; E.group = t.group || '';
     $('#e-unit').value = t.unitPrice || ''; $('#e-liters').value = t.liters || ''; $('#e-odo').value = t.odo || ''; $('#e-trip').checked = !!t.trip; E.tripId = t.trip && t.trip !== '1' ? t.trip : ''; $('#e-tripSel').innerHTML = ''; setInst(t.inst); E.px = isProxy(t); $('#e-px').checked = E.px; $('#e-pxRow').classList.toggle('on', E.px); E.dailyTouched = !!t.excl; $('#e-daily').checked = !isExcluded(Object.assign({}, t, { trip: '', proxy: '' })); onTripChange();

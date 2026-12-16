@@ -238,11 +238,23 @@ async function saveAccountEdit(name) {
     const old = loanOf(name);
     S.prefs.loans = Object.assign({}, S.prefs.loans || {}); delete S.prefs.loans[name];
     if (L.principal > 0) {
-      // 剩餘本金有改（或第一次設定）＝以今天為基準重新排還款表，帳戶餘額設成 −剩餘本金
-      const same = old && old.principal === L.principal && old.asOf;
-      L.asOf = same ? old.asOf : today();
+      // 貸款條件有改：基準日之後自動記的還款刪掉，依新條件重算；帳戶餘額＝基準日當天的 −剩餘本金，再扣掉之後每期還的本金
+      const keys = ['principal', 'periods', 'rate', 'graceEnd', 'method', 'payDay', 'asOf'];
+      const changed = !old || keys.some(k => String(old[k] == null ? '' : old[k]) !== String(L[k] == null ? '' : L[k]));
       S.prefs.loans[nn] = L; loanChanged = true;
-      if (!same) { const b2 = balances().list.find(x => x.name === name).balance; a.initial = Math.round(((Number(a.initial) || 0) - L.principal - b2) * 100) / 100; $('#ae-bal').value = -L.principal; }
+      if (changed) {
+        const auto = S.txs.filter(t => /^LN[PI]/.test(t.id) && t.source === '貸款自動' && t.date > L.asOf && (t.toAccount === name || (t.note || '').indexOf(name + ' ') === 0));
+        for (const t of auto) await localDeleteTx(t.id);
+        // 基準日（含）以前進出這個貸款帳戶的金額
+        const flow = S.txs.filter(t => t.date <= L.asOf && !auto.includes(t)).reduce((s2, t) => {
+          if (t.type === '振替' && t.toAccount === name) return s2 + (Number(t.toAmount) || Number(t.original) || 0);
+          if (t.account === name) return s2 + (t.type === '收入' ? 1 : -1) * (Number(t.original) || 0);
+          return s2;
+        }, 0);
+        a.initial = Math.round((-L.principal - flow) * 100) / 100;
+        $('#ae-bal').value = -L.principal;
+        if (auto.length) setTimeout(() => toast(`依新設定重算 ${L.asOf.replace(/-/g, '/')} 之後的自動還款（原本 ${auto.length} 筆）`, 3500), 800);
+      }
     }
   }
   await persist('prefs');
@@ -295,6 +307,7 @@ function loanFormHtml(name, bal) {
   return `<div class="set-h">貸款</div>
     <div class="form-group">
       <div class="frow"><label>剩餘本金</label><input id="ln-p" inputmode="numeric" placeholder="例：3200000" value="${L.principal || (bal < 0 ? Math.round(-bal) : '')}"></div>
+      <div class="frow"><label>本金基準日</label><input type="date" id="ln-a" value="${L.asOf || today()}" max="${today()}"></div>
       <div class="frow"><label>剩餘期數</label><input id="ln-n" inputmode="numeric" placeholder="含寬限期，例：240" value="${L.periods || ''}"></div>
       <div class="frow"><label>年利率 %</label><input id="ln-r" inputmode="decimal" placeholder="例：2.185" value="${L.rate != null ? L.rate : ''}"></div>
       <div class="frow"><label>寬限期到期日</label><input type="date" id="ln-g" value="${L.graceEnd || ''}"></div>
@@ -303,14 +316,15 @@ function loanFormHtml(name, bal) {
       <div class="frow"><label>扣款帳戶</label><select id="ln-f">${loanPayOpts(L.payFrom)}</select></div>
     </div>
     <div class="card" id="ln-prev"></div>
-    <div class="sec-note">寬限期內每月只繳利息；寬限期結束後，依剩餘期數攤還本金。選了扣款帳戶，每期扣款日會自動記帳：本金從扣款帳戶轉到貸款（貸款餘額變少），利息記成支出。剩餘本金有修改時，會從今天重新計算。</div>`;
+    <div class="sec-note">「剩餘本金」填銀行上寫的金額，「本金基準日」填那個金額是哪一天的（例如上次扣款後的日期）。改了任何一項，基準日之後已自動記的還款都會依新設定重算。寬限期內每月只繳利息；寬限期結束後，依剩餘期數攤還本金。選了扣款帳戶，每期扣款日會自動記帳：本金從扣款帳戶轉到貸款（貸款餘額變少），利息記成支出。剩餘本金有修改時，會從今天重新計算。</div>`;
 }
 function readLoanForm() {
   const p = parseAmt($('#ln-p').value), n = parseInt($('#ln-n').value), r = parseFloat($('#ln-r').value);
   if (!(p > 0)) return { principal: 0 };
   if (!(n > 0)) return { error: '請填剩餘期數' };
   if (!(r >= 0)) return { error: '請填年利率' };
-  return { principal: Math.round(p), periods: n, rate: r, graceEnd: $('#ln-g').value || '', method: $('#ln-m').value, payDay: Number($('#ln-d').value) || 10, payFrom: $('#ln-f').value || '' };
+  const a = $('#ln-a') && $('#ln-a').value && $('#ln-a').value <= today() ? $('#ln-a').value : today();
+  return { principal: Math.round(p), periods: n, rate: r, graceEnd: $('#ln-g').value || '', method: $('#ln-m').value, payDay: Number($('#ln-d').value) || 10, payFrom: $('#ln-f').value || '', asOf: a };
 }
 function bindLoanForm() {
   if (!$('#ln-p')) return;

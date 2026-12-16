@@ -108,6 +108,11 @@ async function patchTx(id, field, value, root, inPane) {
     const v = parseAmt(value);
     if (field === 'original' && !(v > 0)) { flash('金額格式錯誤', true); return; }
     n[field] = field === 'toAmount' ? (v > 0 ? v : '') : v;
+    // 振替改了轉出金額：兩邊同幣別（或轉入金額原本就等於轉出金額）時，轉入金額跟著改，不然貸款、帳戶餘額不會變
+    if (field === 'original' && n.type === '振替') {
+      const ca = accCurOf(am[n.account] || {}), cb = accCurOf(am[n.toAccount] || {});
+      if (ca === cb || !(Number(t.toAmount) > 0) || Number(t.toAmount) === Number(t.original)) n.toAmount = v;
+    }
   } else if (field === 'trip') { n.trip = value ? '1' : ''; if (value) n.excl = ''; }
   else if (field === 'tripId') n.trip = value || '1';
   else if (field === 'proxy') { n.proxy = value ? '1' : ''; if (n.items) n.items = n.items.map(it => Object.assign({}, it, { proxy: value ? 1 : 0 })); }
