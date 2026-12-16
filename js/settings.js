@@ -265,9 +265,33 @@ async function saveAccountEdit(name) {
   if (loanChanged) setTimeout(runLoans, 300);
 }
 /** 貸款設定表單 */
+/** 房貸扣款帳戶的選項：台灣的帳戶排前面，其他帳戶也可以選 */
+function loanPayOpts(sel) {
+  const all = visibleAccounts().filter(a => a.type !== '貸款' && a.type !== '信用卡');
+  const tw = all.filter(a => accRegion(a) === 'tw'), jp = all.filter(a => accRegion(a) !== 'tw');
+  const o = a => `<option value="${esc(a.name)}" ${a.name === sel ? 'selected' : ''}>${esc(a.name)}</option>`;
+  return `<option value="">不自動記帳</option>${tw.length ? `<optgroup label="台灣">${tw.map(o).join('')}</optgroup>` : ''}${jp.length ? `<optgroup label="日本">${jp.map(o).join('')}</optgroup>` : ''}`
+    + (sel && !all.some(a => a.name === sel) ? `<option value="${esc(sel)}" selected>${esc(sel)}</option>` : '');
+}
+/** 改房貸的扣款帳戶：之前自動記的還款可以一起移到新帳戶 */
+async function setLoanPayFrom(name, acc) {
+  const L = loanOf(name); if (!L) return;
+  const old = L.payFrom || '';
+  if (old === acc) return;
+  const done = S.txs.filter(t => /^LN[PI]/.test(t.id) && t.source === '貸款自動' && (t.toAccount === name || (t.note || '').indexOf(name + ' ') === 0));
+  let move = false;
+  if (old && acc && done.length) move = await askConfirm(`之前已經自動記了 ${done.length} 筆「${name}」的還款（從 ${old} 扣）。\n要一起改成從 ${acc} 扣嗎？`, { ok: '一起改', cancel: '只改之後的' });
+  S.prefs.loans = Object.assign({}, S.prefs.loans || {});
+  S.prefs.loans[name] = Object.assign({}, L, { payFrom: acc });
+  await persist('prefs');
+  await DB.put('ops', { op: 'settings', settings: { loans: S.prefs.loans } });
+  if (move) for (const t of done) await localSaveTx(Object.assign({}, t, { account: acc }), true);
+  await runLoans();
+  await reload(); renderPage(); renderSync(); sync();
+  toast(acc ? `扣款帳戶改成 ${acc}${move ? `，之前的 ${done.length} 筆也一起改了` : ''}` : '已關閉自動記帳');
+}
 function loanFormHtml(name, bal) {
   const L = loanOf(name) || {};
-  const accs = visibleAccounts().filter(a => a.type !== '貸款' && a.type !== '信用卡' && accRegion(a) === 'tw');
   return `<div class="set-h">貸款</div>
     <div class="form-group">
       <div class="frow"><label>剩餘本金</label><input id="ln-p" inputmode="numeric" placeholder="例：3200000" value="${L.principal || (bal < 0 ? Math.round(-bal) : '')}"></div>
@@ -276,7 +300,7 @@ function loanFormHtml(name, bal) {
       <div class="frow"><label>寬限期到期日</label><input type="date" id="ln-g" value="${L.graceEnd || ''}"></div>
       <div class="frow"><label>還款方式</label><select id="ln-m">${Object.entries(LOAN_METHODS).map(([k, v]) => `<option value="${k}" ${k === (L.method || 'equal') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="frow"><label>每月扣款日</label><select id="ln-d">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === (Number(L.payDay) || 10) ? 'selected' : ''}>${i + 1} 日</option>`).join('')}</select></div>
-      <div class="frow"><label>扣款帳戶</label><select id="ln-f"><option value="">不自動記帳</option>${accs.map(a => `<option ${a.name === L.payFrom ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
+      <div class="frow"><label>扣款帳戶</label><select id="ln-f">${loanPayOpts(L.payFrom)}</select></div>
     </div>
     <div class="card" id="ln-prev"></div>
     <div class="sec-note">寬限期內每月只繳利息；寬限期結束後，依剩餘期數攤還本金。選了扣款帳戶，每期扣款日會自動記帳：本金從扣款帳戶轉到貸款（貸款餘額變少），利息記成支出。剩餘本金有修改時，會從今天重新計算。</div>`;

@@ -1131,3 +1131,8 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 .trip-top .grow { flex: 1; color: var(--muted); font-size: 13.5px; }
 /* 明細分批載入 */
 .list-more { text-align: center; color: var(--ink-3); font-size: 13px; padding: 18px 0 28px; }
+
+/* 房貸卡片：直接選扣款帳戶 */
+.loan-card { cursor: pointer; text-align: left; }
+.lc-pay { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); cursor: default; }
+.lc-pay select { flex: 1; max-width: 62%; font: inherit; font-size: 14.5px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; }

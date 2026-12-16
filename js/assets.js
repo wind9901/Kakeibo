@@ -482,7 +482,7 @@ async function runLoans() {
     let n = 0;
     for (const [name, L] of Object.entries(S.prefs.loans || {})) {
       if (!am[name] || !L.payFrom || !am[L.payFrom]) continue;
-      const cur = am[L.payFrom].currency || 'TWD';
+      const cur = 'TWD'; // 房貸金額一律是台幣；從日圓帳戶扣時，App 依當天匯率換算
       for (const x of loanSchedule(L)) {
         if (x.date > t) break;
         const rate = cur === 'TWD' ? ((S.rates[x.date] && S.rates[x.date].rate) || latestRate()) : 1;
@@ -518,17 +518,21 @@ function renderTwHome(b) {
     ${loans.map(a => { const s2 = loanSummary(a.name);
       if (!s2) return `<button class="card loan-card" data-loan="${esc(a.name)}"><div class="lc-h"><b>${esc(a.name)}</b><span class="link">設定還款 ›</span></div><div class="hint" style="margin:4px 0 0">輸入剩餘金額、期數、利率與寬限期，就會自動算每月還款並在扣款日記帳。</div></button>`;
       const nx = s2.next, L = s2.L;
-      return `<button class="card loan-card" data-loan="${esc(a.name)}">
+      return `<div class="card loan-card" data-loan="${esc(a.name)}" role="button" tabindex="0">
         <div class="lc-h"><b>${esc(a.name)}</b><span class="faint">${LOAN_METHODS[L.method] || LOAN_METHODS.equal}・年利率 ${L.rate}%</span></div>
         <div class="lc-n"><div><small>剩餘本金</small><b class="num">${money(-Math.min(0, amt(a)), 'TWD')}</b></div><div><small>${nx ? fmtMD(nx.date) + ' 扣款' : '已還清'}</small><b class="num">${nx ? money(nx.pay, 'TWD') : '—'}</b></div><div><small>剩餘</small><b class="num">${s2.left} 期</b></div></div>
-        ${nx ? `<div class="hint" style="margin:6px 0 0">本期本金 ${money(nx.principal, 'TWD')}・利息 ${money(nx.interest, 'TWD')}${L.graceEnd && L.graceEnd >= today() ? `・寬限期到 ${L.graceEnd.replace(/-/g, '/')}，之後每月 ${money(s2.after, 'TWD')}` : ''}${!L.payFrom ? '・<span class="exp">還沒設定扣款帳戶，不會自動記帳</span>' : ''}</div>` : ''}
-      </button>`; }).join('')}`;
-  $$('[data-loan]', el).forEach(x => x.onclick = () => openSettings({ edit: x.dataset.loan }));
+        ${nx ? `<div class="hint" style="margin:6px 0 0">本期本金 ${money(nx.principal, 'TWD')}・利息 ${money(nx.interest, 'TWD')}${L.graceEnd && L.graceEnd >= today() ? `・寬限期到 ${L.graceEnd.replace(/-/g, '/')}，之後每月 ${money(s2.after, 'TWD')}` : ''}</div>` : ''}
+        <label class="lc-pay" data-stop><span>扣款帳戶</span><select data-lpay="${esc(a.name)}" aria-label="${esc(a.name)} 的扣款帳戶">${loanPayOpts(L.payFrom)}</select></label>
+        ${!L.payFrom ? '<div class="hint exp" style="margin:4px 0 0">還沒選扣款帳戶，扣款日不會自動記帳</div>' : ''}
+      </div>`; }).join('')}`;
+  $$('[data-loan]', el).forEach(x => { x.onclick = e => { if (e.target.closest('[data-stop]')) return; openSettings({ edit: x.dataset.loan }); }; x.onkeydown = e => { if (e.key === 'Enter' && e.target === x) openSettings({ edit: x.dataset.loan }); }; });
+  $$('[data-lpay]', el).forEach(s => s.onchange = () => setLoanPayFrom(s.dataset.lpay, s.value));
 }
 
 // ---------- 版本更新紀錄 ----------
-const APP_VER = '4.13.2';
+const APP_VER = '4.13.3';
 const CHANGELOG = [
+  ['4.13.3', '2026-12-16', ['台灣區的房貸卡片可以直接選「扣款帳戶」，台灣、日本的帳戶都能選', '改扣款帳戶時，之前已自動記的還款可以一起改到新帳戶']],
   ['4.13.2', '2026-12-13', ['一次選多張收據時，AI 辨識也改在背景進行：上方提示條顯示進度，辨識中可以繼續操作，完成後自動打開確認清單（忙別的時會跳「查看」提示）']],
   ['4.13.1', '2026-12-08', ['修正汽車頁面的車子圖片不見', '分析頁的柱狀圖改成支出分類（近 12 個月前 5 大分類＋其他），點分類名稱可以看明細']],
   ['4.13', '2026-12-08', ['日本區的記帳畫面（首頁、明細、記帳、收據、分析）改成日文，台灣區維持中文；試算表資料不變', '金額大數字拿掉句點，太長時自動縮小；金額改用等寬數字，上下對齊', '刪除紀錄後可以按「復原」；確認、輸入改用 App 內的對話框', 'AI 辨識改在背景進行，辨識中可以繼續操作；首頁快捷鍵的 AI 改成「轉帳」（AI 用右下角按鈕）', '記帳畫面的代購／日常開銷／出差收進「更多選項」', '提高小字對比、加大小按鈕的點擊範圍；離線時也保留標題字型', '明細很多時分批載入，捲動更順']],
