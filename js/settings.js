@@ -111,6 +111,7 @@ function renderAccMgr() {
   }
 }
 function openSettings(arg) {
+  renderSetFinder();
   $('#c-url').value = S.conn.url; $('#c-token').value = S.conn.token;
   $('#c-state').textContent = S.conn.url ? (S.lastSync ? '上次同步：' + new Date(S.lastSync).toLocaleString('zh-TW') : '尚未同步') + (S.syncErr ? '・錯誤：' + S.syncErr : '') : '在試算表選單「記帳 App → 顯示連線碼」取得連線碼。';
   const st = S.meta.settings;

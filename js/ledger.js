@@ -487,8 +487,8 @@ function openAccount(name, period, kind) {
     <div class="seg" id="acc-kind" style="margin-bottom:10px">${['全部', '支出', '收入', '振替'].map(k => `<button class="${k === kd ? 'on' : ''}" data-ak="${k}">${k}${k === '全部' ? '' : `<small class="faint" style="margin-left:3px">${kCount(k)}</small>`}</button>`).join('')}</div>
     ${kd === '全部' ? `<div class="card sum3"><div><small>流入</small><b class="num inc">${money(pin, cur)}</b></div><div><small>流出</small><b class="num exp">${money(pout, cur)}</b></div><div><small>筆數</small><b class="num">${list.length}</b></div></div>`
       : `<div class="card sum3"><div><small>${kd}合計</small><b class="num ${kd === '支出' ? 'exp' : kd === '收入' ? 'inc' : ''}">${money(kd === '收入' ? pin : kd === '支出' ? pout : pin + pout, cur)}</b></div><div><small>筆數</small><b class="num">${list.length}</b></div><div><small>平均每筆</small><b class="num">${money(list.length ? Math.round((kd === '收入' ? pin : kd === '支出' ? pout : pin + pout) / list.length) : 0, cur)}</b></div></div>`}
-    <div class="btn-row" style="margin-bottom:12px"><button class="btn sec" data-aa="new">${icon('plus')}用這個帳戶記一筆</button>${isIC ? (hasNFC() ? `<button class="btn sec" data-aa="nfc">${icon('nfc', 'ii')} 感應卡片</button>` : `<button class="btn sec" data-aa="ic">${icon('train', 'ii')} 匯入履歷截圖</button>`) : (a.type === '信用卡' || a.type === '銀行') ? `<button class="btn sec" data-aa="rec">${icon('doc', 'ii')} 比對明細</button>` : `<button class="btn sec" data-aa="cal">校正餘額</button>`}</div>
-    <button class="btn sec" data-aa="exp" style="margin:-4px 0 12px">${icon('download', 'ii')} 匯出明細</button>
+    <div class="btn-row" style="margin-bottom:12px"><button class="btn sec" data-aa="new">${icon('plus')}用這個帳戶記一筆</button>${isIC ? (hasNFC() ? `<button class="btn sec" data-aa="nfc">${icon('nfc', 'ii')} 感應卡片</button>` : `<button class="btn sec" data-aa="ic">${icon('train', 'ii')} 匯入履歷截圖</button>`) : (a.type === '信用卡' || a.type === '銀行') ? `<button class="btn sec" data-aa="rec">${icon('doc', 'ii')} 對帳</button>` : a.type === '貸款' ? `<button class="btn sec" data-aa="loan">${icon('home', 'ii')} 貸款設定</button>` : `<button class="btn sec" data-aa="cal">校正餘額</button>`}</div>
+    <div class="btn-row" style="margin:-4px 0 12px">${(a.type === '信用卡' || a.type === '銀行' || a.type === '貸款') ? `<button class="btn sec" data-aa="cal">校正餘額</button>` : ''}<button class="btn sec" data-aa="exp">${icon('download', 'ii')} 匯出明細</button></div>
     ${rowsHtml || `<div class="card empty"><span class="em">${icon('inbox')}</span>這段期間沒有紀錄</div>`}`);
   const root = $('#acc-body');
   bindTx(root);
@@ -513,6 +513,7 @@ function openAccount(name, period, kind) {
   if ($('[data-aa=nfc]', root)) $('[data-aa=nfc]', root).onclick = () => readICCard(name);
   if ($('[data-aa=ic]', root)) $('[data-aa=ic]', root).onclick = () => { S.batchTarget = name; $('#f-pick').click(); };
   if ($('[data-aa=rec]', root)) $('[data-aa=rec]', root).onclick = () => startReconcile(name);
+  if ($('[data-aa=loan]', root)) $('[data-aa=loan]', root).onclick = () => { closeSheet('acc'); setTimeout(() => openSettings({ edit: name }), 150); };
   if ($('[data-aa=cal]', root)) $('[data-aa=cal]', root).onclick = () => { calibrate(name).then(() => openAccount(name)); };
   $('[data-aa=exp]', root).onclick = () => openExport(name, per, kd);
 }

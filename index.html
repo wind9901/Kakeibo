@@ -88,7 +88,7 @@
   <section class="page" id="pg-list">
    <div class="list-wrap">
     <div class="list-main">
-    <div class="search-bar"><span data-icon="search"></span><input id="l-q" type="search" placeholder="搜尋店家、品項、備註、分類、金額…" autocomplete="off" enterkeyhint="search"><button id="l-qx" class="hidden" data-icon="x" aria-label="清除"></button></div>
+    <div class="search-bar"><span data-icon="search"></span><input id="l-q" type="search" placeholder="搜尋紀錄或功能：店家、金額、對帳、房貸…" autocomplete="off" enterkeyhint="search"><button id="l-qx" class="hidden" data-icon="x" aria-label="清除"></button></div>
     <div class="l-top" id="l-top"><div class="msw" id="l-msw"><button data-mv="-1" data-icon="chevL"></button><b id="l-month"></b><button data-mv="1" data-icon="chevR"></button></div>
       <div class="seg l-view" id="l-view"><button class="on" data-lv="list">列表</button><button data-lv="cal">月曆</button></div></div>
     <div class="card cal hidden" id="l-cal"></div>
@@ -322,7 +322,7 @@
   <div class="set-wrap" id="set-wrap">
     <aside class="set-nav">
       <div class="set-nav-h"><h2>設定</h2><button class="x set-x" data-close="set" data-icon="x"></button></div>
-      <div class="set-nav-b"><div class="set-group"><button class="set-item" data-pane="conn"><i style="background:#34c759" data-icon="cloud"></i><span class="lbl">連線與同步</span><span class="v" id="nv-conn"></span><span class="chev">›</span></button><button class="set-item" data-pane="ai"><i style="background:#5e5ce6" data-icon="sparkles"></i><span class="lbl">AI 辨識</span><span class="v" id="nv-ai"></span><span class="chev">›</span></button></div><div class="set-group"><button class="set-item" data-pane="acc"><i style="background:#0a84ff" data-icon="bank"></i><span class="lbl">帳戶</span><span class="v" id="nv-acc"></span><span class="chev">›</span></button><button class="set-item" data-pane="cat"><i style="background:#ff9f0a" data-icon="tag"></i><span class="lbl">記帳分類</span><span class="v" id="nv-cat"></span><span class="chev">›</span></button><button class="set-item" data-pane="period"><i style="background:#ff375f" data-icon="calendar"></i><span class="lbl">記帳區間</span><span class="v" id="nv-period"></span><span class="chev">›</span></button><button class="set-item" data-pane="brokers"><i style="background:#0a84ff" data-icon="trend"></i><span class="lbl">股票帳戶</span><span class="v" id="nv-brokers"></span><span class="chev">›</span></button><button class="set-item" data-pane="look"><i style="background:#af52de" data-icon="sparkles"></i><span class="lbl">外觀</span><span class="v" id="nv-look"></span><span class="chev">›</span></button></div><div class="set-group"><button class="set-item" data-pane="import"><i style="background:#30b0c7" data-icon="download"></i><span class="lbl">匯入資料</span><span class="v" id="nv-import"></span><span class="chev">›</span></button><button class="set-item" data-pane="offline"><i style="background:#8e8e93" data-icon="cloudOff"></i><span class="lbl">離線</span><span class="v" id="nv-offline"></span><span class="chev">›</span></button><button class="set-item" data-pane="log"><i style="background:#32ade6" data-icon="history"></i><span class="lbl">版本更新紀錄</span><span class="v" id="nv-log"></span><span class="chev">›</span></button><button class="set-item" data-pane="about"><i style="background:#64748b" data-icon="info"></i><span class="lbl">其他</span><span class="v" id="nv-about"></span><span class="chev">›</span></button></div>
+      <div class="set-nav-b"><div id="set-find"></div><div class="set-group"><button class="set-item" data-pane="conn"><i style="background:#34c759" data-icon="cloud"></i><span class="lbl">連線與同步</span><span class="v" id="nv-conn"></span><span class="chev">›</span></button><button class="set-item" data-pane="ai"><i style="background:#5e5ce6" data-icon="sparkles"></i><span class="lbl">AI 辨識</span><span class="v" id="nv-ai"></span><span class="chev">›</span></button></div><div class="set-group"><button class="set-item" data-pane="acc"><i style="background:#0a84ff" data-icon="bank"></i><span class="lbl">帳戶</span><span class="v" id="nv-acc"></span><span class="chev">›</span></button><button class="set-item" data-pane="cat"><i style="background:#ff9f0a" data-icon="tag"></i><span class="lbl">記帳分類</span><span class="v" id="nv-cat"></span><span class="chev">›</span></button><button class="set-item" data-pane="period"><i style="background:#ff375f" data-icon="calendar"></i><span class="lbl">記帳區間</span><span class="v" id="nv-period"></span><span class="chev">›</span></button><button class="set-item" data-pane="brokers"><i style="background:#0a84ff" data-icon="trend"></i><span class="lbl">股票帳戶</span><span class="v" id="nv-brokers"></span><span class="chev">›</span></button><button class="set-item" data-pane="look"><i style="background:#af52de" data-icon="sparkles"></i><span class="lbl">外觀</span><span class="v" id="nv-look"></span><span class="chev">›</span></button></div><div class="set-group"><button class="set-item" data-pane="import"><i style="background:#30b0c7" data-icon="download"></i><span class="lbl">對帳・匯入明細</span><span class="v" id="nv-import"></span><span class="chev">›</span></button><button class="set-item" data-pane="offline"><i style="background:#8e8e93" data-icon="cloudOff"></i><span class="lbl">離線</span><span class="v" id="nv-offline"></span><span class="chev">›</span></button><button class="set-item" data-pane="log"><i style="background:#32ade6" data-icon="history"></i><span class="lbl">版本更新紀錄</span><span class="v" id="nv-log"></span><span class="chev">›</span></button><button class="set-item" data-pane="about"><i style="background:#64748b" data-icon="info"></i><span class="lbl">其他</span><span class="v" id="nv-about"></span><span class="chev">›</span></button></div>
         <div class="hint" style="text-align:center;margin:18px 0 0" id="verLbl">IKURAですか</div>
       </div>
     </aside>
@@ -393,7 +393,7 @@
 </div>
 <div class="set-pane" data-pane="import">
     <div class="form-group">
-      <div class="frow"><div class="grow">明細匯入<small>信用卡／銀行 CSV・PDF・截圖，交通系 IC 卡 CSV、モバイルSuica 履歷 PDF。重複的略過、漏記的補上</small></div><button class="mini-btn" id="rec-btn">選擇檔案</button></div>
+      <div class="frow"><div class="grow">對帳・匯入明細<small>信用卡／銀行 CSV・PDF・截圖，交通系 IC 卡 CSV、モバイルSuica 履歷 PDF。重複的略過、漏記的補上</small></div><button class="mini-btn" id="rec-btn">選擇檔案</button></div>
     </div>
 </div>
 <div class="set-pane" data-pane="offline">
@@ -443,6 +443,7 @@
 <script src="js/features.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/assets.js"></script>
+<script src="js/finder.js"></script>
 <script src="js/boot.js"></script>
 <script src="js/ja.js"></script>
 </body>

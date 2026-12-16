@@ -565,7 +565,7 @@ function aiMenu(clip) {
       <button data-ai="cam">${icon('camera')}拍照</button>
       ${showClip ? `<button data-ai="clip" class="${clip ? 'hot' : ''}">${clip ? `<span class="thumb" style="background-image:url('${URL.createObjectURL(clip.files[0])}')"></span>` : ''}${icon('copy')}剪貼簿貼上</button>` : ''}
       <button data-ai="pick">${icon('image')}選擇截圖</button>
-      <button data-ai="csv">${icon('doc')}明細檔<small style="display:block;font-size:11px;font-weight:500;opacity:.7">CSV・Suica PDF</small></button>
+      <button data-ai="csv">${icon('doc')}明細・對帳<small style="display:block;font-size:11px;font-weight:500;opacity:.7">CSV・PDF・Suica</small></button>
     </div>
     <div class="form-group"><div class="frow"><label>記到帳戶</label><select id="ai-acc"><option value="">自動判斷（依收據的卡號、付款方式）</option>${visibleAccounts().map(a => `<option value="${esc(a.name)}" ${a.name === S.pickAcc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div></div>
     <div class="hint" style="text-align:center">明細檔：信用卡／銀行 CSV 會和已記的紀錄比對補上漏記；IC 卡 CSV 與モバイルSuica PDF 直接匯入，不用 AI。長按 AI 按鈕可以直接手動記帳。</div>`);

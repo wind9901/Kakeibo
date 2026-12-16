@@ -295,11 +295,12 @@ function renderList() {
   if (S.listFilter === '出差') txs = txs.filter(t => t.trip);
   else if (S.listFilter === '不計入') txs = txs.filter(isExcluded);
   else if (S.listFilter !== '全部') txs = txs.filter(t => t.type === S.listFilter);
-  if (!txs.length) { renderCal(match ? null : ym); $('#l-list').innerHTML = match ? `<div class="card empty"><span class="em">${icon('search')}</span>找不到符合「${esc(q)}」的紀錄<br><small class="faint">可以搜尋店家、品項、備註、分類、帳戶或金額</small></div>` : `<div class="card empty"><span class="em">${icon('inbox')}</span>這個月沒有紀錄</div>`; $('#l-pane').innerHTML = `<div class="empty"><span class="em">${icon('receipt')}</span>選擇一筆紀錄查看詳情</div>`; return; }
+  const featHtml = match ? (ids => ids.length ? `<div class="search-feats"><div class="set-qh">功能</div><div class="feat-list">${ids.map(featureBtn).join('')}</div></div>` : '')(findFeatures(q)) : '';
+  if (!txs.length) { renderCal(match ? null : ym); $('#l-list').innerHTML = match ? featHtml + `<div class="card empty"><span class="em">${icon('search')}</span>找不到符合「${esc(q)}」的紀錄<br><small class="faint">可以搜尋店家、品項、備註、分類、帳戶或金額</small></div>` : `<div class="card empty"><span class="em">${icon('inbox')}</span>這個月沒有紀錄</div>`; $('#l-pane').innerHTML = `<div class="empty"><span class="em">${icon('receipt')}</span>選擇一筆紀錄查看詳情</div>`; bindFeatures($('#l-list')); return; }
   const groups = {};
   const shown = match ? txs.slice().sort((a, b) => b.date.localeCompare(a.date)) : txs;
   shown.forEach(t => (groups[t.date] = groups[t.date] || []).push(t));
-  const note = match ? `<div class="search-note">找到 ${txs.length} 筆（全部期間）・支出合計 ${rm(txs.filter(t => t.type === '支出').reduce((a, t) => a + t.jpy, 0))}</div>` : '';
+  const note = featHtml + (match ? `<div class="search-note">找到 ${txs.length} 筆（全部期間）・支出合計 ${rm(txs.filter(t => t.type === '支出').reduce((a, t) => a + t.jpy, 0))}</div>` : '');
   const dayHtml = d => {
     const day = new Date(d + 'T12:00:00');
     const out = groups[d].filter(t => t.type === '支出' && isDaily(t)).reduce((s, t) => s + t.jpy, 0);
@@ -325,6 +326,7 @@ function renderList() {
   }
   renderCal(match ? null : ym);
   hl($('#l-list'));
+  bindFeatures($('#l-list'));
   bindTx($('#l-list'));
   if (isWide()) {
     if (S.selTx && txs.some(t => t.id === S.selTx)) { if (!S.keepPane && !$('#l-pane').contains(document.activeElement)) openDetail(S.selTx); else $$('#l-list .tx').forEach(b => b.classList.toggle('sel', b.dataset.id === S.selTx)); }
