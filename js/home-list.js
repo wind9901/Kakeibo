@@ -521,16 +521,29 @@ function renderAna() {
     { name: '本月', color: C.exp, values: cum(ym, cur), endDot: true },
   ] });
 
-  // 支出分類：近 12 個月，前 5 大分類＋其他，疊在同一根柱子
+  // 支出分類：近 12 個月。預設前 5 大＋其他；可自選分類（最多 6 個，記在這台裝置）
   const tot = {};
   ms.forEach(m => Object.entries(m.byCat || {}).forEach(([k, v]) => { tot[k] = (tot[k] || 0) + v; }));
-  const top = Object.entries(tot).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
-  const PAL = [C.exp, C.inc, C.vio, '#d98a1c', '#2b8a9e'];
-  const cs = top.map((k, i) => ({ name: k, color: PAL[i], values: ms.map(m => (m.byCat || {})[k] || 0) }));
-  const rest = ms.map(m => Object.entries(m.byCat || {}).reduce((a, [k, v]) => a + (top.includes(k) ? 0 : v), 0));
-  const oth = cs.find(x => x.name === '其他');
-  if (oth) { oth.values = oth.values.map((v, i) => v + rest[i]); oth.color = C.ink3; }
-  else if (rest.some(v => v > 0)) cs.push({ name: '其他', color: C.ink3, values: rest });
+  const allCats = Object.entries(tot).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  let pick = []; try { pick = JSON.parse(localStorage.getItem('kakeibo-anaCats-' + REG()) || '[]'); } catch (e) {}
+  pick = pick.filter(k => allCats.includes(k));
+  const custom = pick.length > 0;
+  const top = custom ? pick : allCats.slice(0, 5);
+  const PAL = [C.exp, C.inc, C.vio, '#d98a1c', '#2b8a9e', '#8a6d3b'];
+  const cs = top.map((k, i) => ({ name: k, color: PAL[i % PAL.length], values: ms.map(m => (m.byCat || {})[k] || 0) }));
+  if (!custom) {
+    const rest = ms.map(m => Object.entries(m.byCat || {}).reduce((a, [k, v]) => a + (top.includes(k) ? 0 : v), 0));
+    const oth = cs.find(x => x.name === '其他');
+    if (oth) { oth.values = oth.values.map((v, i) => v + rest[i]); oth.color = C.ink3; }
+    else if (rest.some(v => v > 0)) cs.push({ name: '其他', color: C.ink3, values: rest });
+  }
+  $('#a-catPick').innerHTML = allCats.length ? `<button class="chip ${custom ? '' : 'on'}" data-cp="">前 5 大</button>` + allCats.map(k => `<button class="chip ${pick.includes(k) ? 'on' : ''}" data-cp="${esc(k)}">${esc(k)}</button>`).join('') : '';
+  $$('#a-catPick [data-cp]').forEach(b => b.onclick = () => {
+    const k = b.dataset.cp; let p = k ? pick.slice() : [];
+    if (k) { if (p.includes(k)) p = p.filter(x => x !== k); else { if (p.length >= 6) return toast('最多選 6 個分類'); p.push(k); } }
+    try { localStorage.setItem('kakeibo-anaCats-' + REG(), JSON.stringify(p)); } catch (e) {}
+    const sx = $('#a-catPick').scrollLeft; renderAna(); $('#a-catPick').scrollLeft = sx;
+  });
   $('#a-catLeg').innerHTML = cs.length ? cs.map(x => `<span class="drill" data-dc="${esc(x.name === '其他' && !top.includes('其他') ? '' : x.name)}"><i style="background:${x.color}"></i>${esc(x.name)}</span>`).join('') : '';
   if (cs.length) barChart($('#ch-pay'), { labels: months.map(m => Number(m.slice(5)) + '月'), full: months.map(monthLabel), stacked: true, height: 170, series: cs });
   else $('#ch-pay').innerHTML = '<div class="empty" style="padding:12px">還沒有支出紀錄</div>';
