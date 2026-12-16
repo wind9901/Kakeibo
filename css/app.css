@@ -1136,3 +1136,29 @@ html.glass .trip-card .tc-n div { background: color-mix(in srgb, var(--bg) 55%, 
 .loan-card { cursor: pointer; text-align: left; }
 .lc-pay { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); cursor: default; }
 .lc-pay select { flex: 1; max-width: 62%; font: inherit; font-size: 14.5px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; }
+
+/* ===== 對帳：餘額、重複、AI 建議 ===== */
+.rec-bal { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 4px 0 12px; }
+.rec-bal > div { padding: 10px 4px; text-align: center; }
+.rec-bal > div + div { border-left: 1px solid var(--line); }
+.rec-bal small { display: block; font-size: 11.5px; color: var(--ink-3); }
+.rec-bal b { font-size: 16px; }
+.rec-bal.bad > div:last-child b { color: var(--danger); }
+.rec-bal.ok > div:last-child b { color: var(--income); }
+.rec-dup { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 10px 56px; font-size: 12.5px; color: var(--accent-ink, var(--danger)); }
+.rec-dup span { display: inline-flex; align-items: center; gap: 4px; }
+.rec-dup svg.i { width: 14px; height: 14px; }
+.rec-ai { width: 100%; margin: 0 0 12px; }
+.rec-aibox { border: 1px solid var(--line-2); border-radius: var(--r); padding: 12px; margin: 0 0 14px; background: var(--surface); }
+.rec-aisum { display: flex; gap: 8px; font-size: 13.5px; line-height: 1.6; padding: 4px 2px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.rec-aisum svg.i { flex: none; width: 18px; height: 18px; color: var(--red, var(--brand)); margin-top: 2px; }
+.rec-aiit { display: flex; gap: 10px; align-items: flex-start; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.rec-aiit:last-of-type { border-bottom: 0; }
+.rec-aiit input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.rec-aiit .mid b { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+.rec-aiit .mid b svg.i { width: 15px; height: 15px; }
+.rec-aiit .mid small { display: block; font-size: 12.5px; color: var(--ink-2); margin-top: 3px; line-height: 1.5; }
+.rec-aiit .mid small.why { color: var(--ink-3); }
+.rec-aiit.delete b { color: var(--danger); }
+.rec-aiit.ignore { opacity: .75; }
+.rec-aibox .btn { width: 100%; margin-top: 10px; }

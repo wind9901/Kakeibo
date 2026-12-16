@@ -974,9 +974,17 @@ function reconcile(rows, acc, cur) {
     : ((t.type === '收入' && t.account === acc) || (t.type === '振替' && t.toAccount === acc)));
   const C = { out: cand('out'), in: cand('in') };
   const txt = t => [t.store, t.note, t.sub, t.category, t.toAccount].join(' ');
-  rows.forEach(r => { r.status = 'missing'; r.match = null; });
+  rows.forEach(r => { r.status = 'missing'; r.match = null; r.matches = null; });
+  // AI 對帳或手動指定的配對優先
+  rows.forEach(r => {
+    if (!r._force) return;
+    const ts = r._force.ids.map(id => S.txs.find(t => t.id === id)).filter(t => t && !used.has(t.id));
+    if (!ts.length) { r._force = null; return; }
+    ts.forEach(t => used.add(t.id)); r.status = r._force.near ? 'near' : 'match'; r.match = ts[0]; r.matches = ts;
+  });
   // 先配對金額完全相同的（日期越近越優先），再找金額不同但店名相似的
   rows.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
+    if (r.status !== 'missing') return;
     let best = null;
     C[r.direction].forEach(t => {
       const c = recVal(t, r, cur);
@@ -985,7 +993,28 @@ function reconcile(rows, acc, cur) {
       const sc = dd - simi(r.desc, txt(t));
       if (!best || sc < best[0]) best = [sc, t];
     });
-    if (best) { used.add(best[1].id); r.status = 'match'; r.match = best[1]; }
+    if (best) { used.add(best[1].id); r.status = 'match'; r.match = best[1]; r.matches = [best[1]]; }
+  });
+  // 一筆明細＝好幾筆紀錄：房貸扣款＝本金（振替到貸款）＋利息（支出）、同一張收據拆成好幾個分類…
+  rows.filter(r => r.status === 'missing').sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
+    const pool = C[r.direction].filter(t => !used.has(t.id) && dayDiff(t.date, r.date) <= 3)
+      .map(t => ({ t, c: recVal(t, r, cur) })).filter(x => x.c.v != null && x.c.v > 0 && x.c.v < x.c.target + 1)
+      .sort((a, b) => dayDiff(a.t.date, r.date) - dayDiff(b.t.date, r.date)).slice(0, 14);
+    if (pool.length < 2) return;
+    const target = pool[0].c.target;
+    let best = null;
+    const score = set => {
+      const d0 = set[0].t.date, sameDay = set.every(x => x.t.date === d0), grp = set[0].t.group && set.every(x => x.t.group === set[0].t.group);
+      const loan = set.every(x => x.t.source === '貸款自動');
+      return set.reduce((a, x) => a + dayDiff(x.t.date, r.date), 0) + set.length * .3 - (sameDay ? 1 : 0) - (grp || loan ? 2 : 0);
+    };
+    const dfs = (start, set, sum) => {
+      if (set.length >= 2 && Math.abs(sum - target) < 1) { const sc = score(set); if (!best || sc < best[0]) best = [sc, set.slice()]; return; }
+      if (set.length >= 4 || sum > target + 1) return;
+      for (let i = start; i < pool.length; i++) { set.push(pool[i]); dfs(i + 1, set, sum + pool[i].c.v); set.pop(); }
+    };
+    dfs(0, [], 0);
+    if (best) { const ts = best[1].map(x => x.t); ts.forEach(t => used.add(t.id)); r.status = 'match'; r.match = ts[0]; r.matches = ts; }
   });
   rows.filter(r => r.status === 'missing').forEach(r => {
     let best = null;
@@ -998,11 +1027,37 @@ function reconcile(rows, acc, cur) {
       const sc = dd - sm * 2;
       if (!best || sc < best[0]) best = [sc, t];
     });
-    if (best) { used.add(best[1].id); r.status = 'near'; r.match = best[1]; }
+    if (best) { used.add(best[1].id); r.status = 'near'; r.match = best[1]; r.matches = [best[1]]; }
   });
   const from = rows.reduce((a, r) => r.date < a ? r.date : a, '9999'), to = rows.reduce((a, r) => r.date > a ? r.date : a, '0000');
-  const extras = C.out.filter(t => t.type === '支出' && !used.has(t.id) && t.date >= from && t.date <= to);
-  return { from, to, extras };
+  const extras = C.out.concat(C.in).filter(t => !used.has(t.id) && t.date >= from && t.date <= to);
+  // 紀錄有、明細沒有的裡面，看起來是重複的（同金額、日期差 1 天內，另一筆已對上明細或也在這裡）
+  const matched = S.txs.filter(t => used.has(t.id));
+  extras.forEach(t => {
+    const v = t.jpy || t.original;
+    const twin = matched.concat(extras).find(o => o.id !== t.id && o.type === t.type && Math.abs((o.jpy || o.original) - v) < 1 && dayDiff(o.date, t.date) <= 1 && (used.has(o.id) || o.id < t.id));
+    t._dupOf = twin ? twin.id : '';
+  });
+  // 明細有餘額時：比對最後一天的餘額
+  let bal = null;
+  const withBal = rows.filter(r => r.balance != null && isFinite(r.balance)).sort((a, b) => a.date.localeCompare(b.date));
+  const A = accMap()[acc];
+  if (withBal.length && A && (A.currency || 'JPY') === cur) {
+    const last = withBal[withBal.length - 1];
+    bal = { date: last.date, stmt: Number(last.balance), app: balAt(acc, last.date) };
+  }
+  return { from, to, extras, bal };
+}
+/** 某個帳戶在某天結束時的餘額（帳戶本身的幣別） */
+function balAt(acc, date) {
+  const A = accMap()[acc]; let b = Number(A && A.initial) || 0;
+  S.txs.forEach(t => {
+    if (t.date > date) return;
+    if (t.type === '支出' && t.account === acc) b -= amtIn(t, acc);
+    if (t.type === '收入' && t.account === acc) b += amtIn(t, acc);
+    if (t.type === '振替') { if (t.account === acc) b -= amtIn(t, acc); if (t.toAccount === acc) b += amtIn(t, acc, 'to'); }
+  });
+  return Math.round(b * 100) / 100;
 }
 const REC_MODES = [
   ['missing', '只補漏記的（建議）', '已記錄的略過，明細上有、紀錄裡沒有的補進去。'],
@@ -1033,6 +1088,9 @@ function openReconcile(rows, info) {
   S.recTarget = null;
   rows.forEach(r => { r.act = null; });
   renderReconcile();
+  // 自動對帳：程式對不上的，自動交給 AI 判斷（背景進行）
+  const left = rows.filter(r => r.status !== 'match').length;
+  if (left && canOnline()) setTimeout(() => { if (S.rec && S.rec.rows === rows && !S.rec.ai) $('#rc-ai') && $('#rc-ai').click(); }, 400);
 }
 function renderReconcile() {
   const R = S.rec, rows = R.rows;
@@ -1046,7 +1104,7 @@ function renderReconcile() {
   const rowHtml = (r, i) => {
     const m = r.match, acts = r.status === 'near' ? ['fix', 'keep', 'add', 'skip'] : r.status === 'match' ? ['skip', 'add'] : ['add', 'skip'];
     return `<div class="rec-row ${r.status}">
-      <div class="rr-top"><span class="rr-st">${ST[r.status][0]}</span><div class="mid"><b>${esc(r.desc || '（無內容）')}</b><small>${fmtMD(r.date)}${r.direction === 'in' ? '・退款／入帳' : ''}${r.foreignAmount ? `・${money(r.foreignAmount, r.foreignCurrency || 'JPY')}` : ''}${m ? `・紀錄：${fmtMD(m.date)} ${esc(m.store || m.sub || m.category)} ${money(m.original, m.currency)}${m.currency === 'JPY' && CUR === 'TWD' ? '（日本消費，不會重複記）' : ''}` : ''}</small></div>
+      <div class="rr-top"><span class="rr-st">${ST[r.status][0]}</span><div class="mid"><b>${esc(r.desc || '（無內容）')}</b><small>${fmtMD(r.date)}${r.direction === 'in' ? '・退款／入帳' : ''}${r.foreignAmount ? `・${money(r.foreignAmount, r.foreignCurrency || 'JPY')}` : ''}${r.matches && r.matches.length > 1 ? `・紀錄：${r.matches.map(x => `${esc(x.note || x.sub || x.store || x.category)} ${money(x.type === '振替' && x.account !== R.acc ? (x.toAmount || x.original) : x.original, x.currency)}`).join(' ＋ ')}（拆成 ${r.matches.length} 筆）` : m ? `・紀錄：${fmtMD(m.date)} ${esc(m.store || m.sub || m.category)} ${money(m.original, m.currency)}${m.currency === 'JPY' && CUR === 'TWD' ? '（日本消費，不會重複記）' : ''}` : ''}</small></div>
         <b class="num ${r.direction === 'in' ? 'inc' : ''}">${r.direction === 'in' ? '+' : ''}${RM(r.amount)}</b></div>
       <div class="rr-bot">${R.mode === 'view' ? `<span class="faint">${ST[r.status][1]}</span>` : `<select data-ra="${i}">${acts.map(a => `<option value="${a}" ${a === r.act ? 'selected' : ''}>${REC_ACT[a]}</option>`).join('')}</select>`}
         ${R.mode !== 'view' && r.act === 'add' ? `<select data-rc="${i}">${cats(r.direction === 'in' ? '收入' : '支出').map(c => `<option ${c.name === (r.category || (r.direction === 'in' ? '退款' : '')) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</div></div>`;
@@ -1054,15 +1112,17 @@ function renderReconcile() {
   const sec = (st, title) => { const list = rows.map((r, i) => [r, i]).filter(([r]) => r.status === st); return list.length ? `<div class="set-h">${title}（${list.length}）</div><div class="form-group">${list.map(([r, i]) => rowHtml(r, i)).join('')}</div>` : ''; };
   const nAdd = rows.filter(r => r.act === 'add').length, nFix = rows.filter(r => r.act === 'fix').length;
   $('#acc-edit').classList.add('hidden');
-  openSheet('acc', '刷卡明細比對', `
+  openSheet('acc', '對帳', `
     <div class="form-group" style="margin-top:6px"><div class="frow"><label>比對帳戶</label><select id="rc-acc">${accOpt}</select></div></div>
     <div class="card"><div class="faint" style="font-size:12.5px">${fmtMD(res.from)} – ${fmtMD(res.to)}・明細 ${rows.length} 筆・合計 ${RM(sum)}${CUR === 'TWD' ? '・台幣明細' : ''}${R.info.fromLabel ? '・直接讀取（沒用 AI）' : ''}</div>
       <div class="sum3" style="margin-top:10px"><div><small>已記錄</small><b class="num">${cnt('match')}</b></div><div><small>漏記</small><b class="num exp">${cnt('missing')}</b></div><div><small>金額不同</small><b class="num">${cnt('near')}</b></div></div></div>
+    ${res.bal ? `<div class="rec-bal ${Math.abs(res.bal.stmt - res.bal.app) < 1 ? 'ok' : 'bad'}"><div><small>${fmtMD(res.bal.date)} 明細餘額</small><b class="num">${RM(res.bal.stmt)}</b></div><div><small>App 同日餘額</small><b class="num">${RM(res.bal.app)}</b></div><div><small>差額</small><b class="num">${Math.abs(res.bal.stmt - res.bal.app) < 1 ? '✓ 一致' : RM(res.bal.app - res.bal.stmt)}</b></div></div>` : ''}
+    ${R.mode !== 'all' && (cnt('missing') + cnt('near') + res.extras.length) ? `<button class="btn sec rec-ai" id="rc-ai">${icon('sparkles')}AI 幫我對帳（剩下 ${cnt('missing') + cnt('near') + res.extras.length} 項）</button>${R.ai ? aiRecHtml(R) : ''}` : ''}
     <div class="set-h">處置方式</div>
     <div class="form-group">${REC_MODES.map(([k, t, d]) => `<label class="chk"><input type="radio" name="rc-mode" value="${k}" ${k === R.mode ? 'checked' : ''}><div class="mid"><b>${t}</b><small>${d}</small></div></label>`).join('')}</div>
     ${CUR === 'TWD' ? `<div class="hint" style="margin:0 6px 10px">在日本刷台灣卡（例如 Richart）已經在日本那邊記過的，會自動對上不重複新增，並補上實際扣的台幣。</div>` : ''}
     ${sec('missing', '漏記：明細有、紀錄沒有')}${sec('near', '金額不同')}${sec('match', '已記錄')}
-    ${res.extras.length ? `<div class="set-h">紀錄有、明細沒有（${res.extras.length}）</div><div class="hint" style="margin:-4px 6px 8px">可能還沒請款、記錯卡片，或是現金付款。點開可以修改。</div><div class="tx-group">${res.extras.map(txRow).join('')}</div>` : ''}
+    ${res.extras.length ? `<div class="set-h">紀錄有、明細沒有（${res.extras.length}）</div><div class="hint" style="margin:-4px 6px 8px">可能還沒請款、記錯帳戶、現金付款，或是重複記了。點開可以修改。</div><div class="tx-group">${res.extras.map(t => txRow(t) + (t._dupOf ? `<div class="rec-dup"><span>${icon('alert')}和另一筆同金額、同一天，可能重複</span><button class="mini-btn" data-rdel="${esc(t.id)}">刪除這筆</button></div>` : '')).join('')}</div>` : ''}
     <div class="rec-foot"><button class="btn sec rc-later" id="rc-later" type="button">${icon('clock')}稍後確認</button><button class="btn" id="rc-go" ${R.mode === 'view' || !(nAdd + nFix) ? 'disabled' : ''}>${icon('check')}${R.mode === 'view' ? '只檢視，不寫入' : !(nAdd + nFix) ? '全部都已記錄，不需處理' : `執行：新增 ${nAdd} 筆${nFix ? `・更新 ${nFix} 筆` : ''}`}</button></div>`);
   const root = $('#acc-body');
   bindTx(root);
@@ -1071,9 +1131,80 @@ function renderReconcile() {
   $$('[data-ra]', root).forEach(x => x.onchange = () => { const r = rows[Number(x.dataset.ra)]; r.act = x.value; r._touched = true; const sc = root.scrollTop; renderReconcile(); $('#acc-body').scrollTop = sc; });
   $$('[data-rc]', root).forEach(x => x.onchange = () => { rows[Number(x.dataset.rc)].category = x.value; });
   $('#rc-go').onclick = runReconcile;
+  $$('[data-rdel]', root).forEach(b => b.onclick = async () => {
+    const t = S.txs.find(x => x.id === b.dataset.rdel); if (!t) return;
+    if (!await askConfirm(`刪除這筆重複的紀錄？\n${t.date} ${t.store || t.note || t.category} ${money(t.original, t.currency)}`)) return;
+    await localDeleteTx(t.id); renderPage(); renderSync(); sync();
+    const sc = root.scrollTop; renderReconcile(); $('#acc-body').scrollTop = sc; toast('已刪除');
+  });
+  if ($('#rc-ai')) $('#rc-ai').onclick = () => runRecAI(res);
+  bindRecAI(root);
   $('#rc-later').onclick = async () => {
     if (!R.draftId) R.draftId = await saveDraft(Object.assign({}, R.info, { docType: 'list', listType: /bank/.test(R.info.listType) ? 'bank' : 'card', transactions: R.rows.map(x => { const y = Object.assign({}, x); delete y.act; delete y.status; delete y.tx; delete y.cands; return y; }) }), R.info.fromLabel || '');
     draftLater('acc');
+  };
+}
+// ---------- AI 對帳：程式對不上的，交給 AI 判斷原因、建議處理 ----------
+const AI_ACT = { match: ['配對', 'okCircle'], add: ['補記', 'plusCircle'], fix: ['改金額', 'pencil'], delete: ['刪除重複', 'trash'], ignore: ['不用處理', 'info'] };
+async function runRecAI(res) {
+  const R = S.rec, CUR = R.info.currency === 'TWD' ? 'TWD' : 'JPY';
+  if (!canOnline()) return toast('要連線才能用 AI 對帳');
+  const rows = R.rows.map((r, i) => [r, i]).filter(([r]) => r.status !== 'match').map(([r, i]) => ({ i, date: r.date, desc: r.desc, amount: r.amount, direction: r.direction === 'in' ? '入帳' : '扣款', foreign: r.foreignAmount ? r.foreignAmount + ' ' + (r.foreignCurrency || 'JPY') : undefined, nearRecord: r.status === 'near' && r.match ? r.match.id : undefined }));
+  const pool = new Map();
+  res.extras.forEach(t => pool.set(t.id, t));
+  R.rows.forEach(r => { if (r.status === 'near' && r.match) pool.set(r.match.id, r.match); });
+  const txs = [...pool.values()].map(t => {
+    const v = recVal(t, { amount: 0, foreignAmount: 0 }, CUR);
+    return { id: t.id, date: t.date, type: t.type, category: t.category, sub: t.sub || undefined, store: t.store || undefined, note: t.note || undefined,
+      amount: t.type === '振替' && t.toAccount === R.acc ? (t.toAmount || t.original) : (v.v != null ? v.v : t.original), currency: t.currency,
+      direction: (t.type === '收入' || (t.type === '振替' && t.toAccount === R.acc)) ? '入帳' : '扣款', from: t.type === '振替' ? t.account : undefined, to: t.type === '振替' ? t.toAccount : undefined, source: t.source || undefined };
+  });
+  const pill = aiPill('AI 對帳中');
+  try {
+    const out = await api('reconcileAI', { account: R.acc, currency: CUR, rows, txs }, 150000);
+    pill.done();
+    R.ai = { items: (out.items || []).map(x => Object.assign(x, { on: x.action !== 'ignore' })), summary: out.summary || '' };
+    if (!R.ai.items.length) toast('AI 沒有找到可以處理的項目');
+    const sc = $('#acc-body').scrollTop; renderReconcile(); $('#acc-body').scrollTop = sc;
+    const card = $('#rc-aiBox'); if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  } catch (e) { pill.done(); toast(/未知的動作/.test(e.message) ? 'AI 對帳需要先更新 Code.gs' : 'AI 對帳失敗：' + e.message, 5000); }
+}
+function aiRecHtml(R) {
+  const CUR = R.info.currency === 'TWD' ? 'TWD' : 'JPY';
+  const tx = id => S.txs.find(t => t.id === id);
+  const line = it => {
+    const r = it.row != null ? R.rows[it.row] : null;
+    const ts = it.txIds.map(tx).filter(Boolean);
+    const left = r ? `明細 ${fmtMD(r.date)} ${esc(r.desc || '')} ${money(r.amount, CUR)}` : '';
+    const right = ts.map(t => `${fmtMD(t.date)} ${esc(t.note || t.store || t.sub || t.category)} ${money(t.type === '振替' && t.toAccount === R.acc ? (t.toAmount || t.original) : t.original, t.currency)}`).join(' ＋ ');
+    return `${left}${left && right ? ' ↔ ' : ''}${right ? '紀錄 ' + right : ''}${it.action === 'fix' && it.amount ? `・改成 ${money(it.amount, CUR)}` : ''}${it.action === 'add' && it.category ? `・分類 ${esc(it.category)}` : ''}`;
+  };
+  const items = R.ai.items;
+  return `<div class="rec-aibox" id="rc-aiBox">
+    ${R.ai.summary ? `<div class="rec-aisum">${icon('sparkles')}<span>${esc(R.ai.summary)}</span></div>` : ''}
+    ${items.map((it, k) => `<label class="rec-aiit ${it.action}"><input type="checkbox" data-aion="${k}" ${it.on ? 'checked' : ''} ${it.action === 'ignore' ? 'disabled' : ''}>
+      <div class="mid"><b>${icon(AI_ACT[it.action][1])}${AI_ACT[it.action][0]}</b><small>${line(it)}</small><small class="why">${esc(it.reason)}</small></div></label>`).join('')}
+    ${items.some(x => x.action !== 'ignore') ? `<button class="btn" id="rc-aiGo">${icon('check')}套用勾選的建議</button>` : ''}
+  </div>`;
+}
+function bindRecAI(root) {
+  const R = S.rec; if (!R || !R.ai) return;
+  $$('[data-aion]', root).forEach(x => x.onchange = () => { R.ai.items[Number(x.dataset.aion)].on = x.checked; });
+  if ($('#rc-aiGo')) $('#rc-aiGo').onclick = async () => {
+    const sel = R.ai.items.filter(x => x.on && x.action !== 'ignore');
+    if (!sel.length) return toast('沒有勾選任何建議');
+    const dels = sel.filter(x => x.action === 'delete').flatMap(x => x.txIds);
+    if (dels.length && !await askConfirm(`會刪除 ${dels.length} 筆重複的紀錄，其他建議只會改這次的對帳設定（最後按「執行」才寫入）。確定套用？`, { ok: '套用' })) return;
+    for (const it of sel) {
+      const r = it.row != null ? R.rows[it.row] : null;
+      if (it.action === 'match' && r && it.txIds.length) { r._force = { ids: it.txIds }; r.act = 'skip'; r._touched = true; }
+      else if (it.action === 'add' && r) { r._force = null; r.act = 'add'; r._touched = true; if (it.category) r.category = it.category; }
+      else if (it.action === 'fix' && r && it.txIds.length) { r._force = { ids: it.txIds.slice(0, 1), near: true }; r.act = 'fix'; r._touched = true; }
+      else if (it.action === 'delete') for (const id of it.txIds) if (S.txs.some(t => t.id === id)) await localDeleteTx(id);
+    }
+    R.ai = null;
+    renderPage(); renderSync(); if (dels.length) sync();
+    renderReconcile(); toast(`已套用 ${sel.length} 項建議${dels.length ? `（刪除 ${dels.length} 筆重複）` : ''}，確認後按「執行」寫入`, 4000);
   };
 }
 async function runReconcile() {
