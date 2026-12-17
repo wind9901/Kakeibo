@@ -1072,3 +1072,39 @@ async function searchOnline() {
       : `<div class="hint">找不到「${esc(q)}」，可直接使用名稱並手動填寫地址電話。</div>`);
   } catch (e) { renderStoreLocal(`<div class="hint exp">搜尋失敗：${esc(e.message)}</div>`); }
 }
+
+/** 待確認：別的工具（Gemini、Gmail 自動記帳等）直接寫進試算表的紀錄＋辨識完還沒存的收據 */
+function openPending() {
+  const ext = S.ext || [];
+  if (!ext.length) {
+    if (!S.drafts.length) return toast('目前沒有待確認的項目');
+    S.multi = { ids: S.drafts.map(d => d.id), errs: [], pending: true }; return openMulti();
+  }
+  const row = t => `<div class="mr"><input type="checkbox" checked data-xc="${esc(t.id)}">
+      <div class="ico" style="background:${hashTint(t.category || '其他')}">${catInfo(t.type, t.category).icon}</div>
+      <div class="nm" data-xo="${esc(t.id)}"><b>${esc(t.store || t.category || TL(t.type))}</b><small>${fmtMD(t.date)}・${esc(TL(t.type))}${t.category ? '・' + esc(t.category) : ''}・${esc(t.type === '振替' ? `${t.account} → ${t.toAccount}` : t.account)}${t.source ? `・來自 ${esc(t.source)}` : ''}</small></div>
+      <div class="v num ${t.type === '收入' ? 'inc' : ''}">${money(t.original, t.currency)}${(t.items || []).length ? `<small>${t.items.length} 項</small>` : ''}</div>
+      <button class="mr-del" data-xdel="${esc(t.id)}" aria-label="刪除">${icon('trash')}</button></div>`;
+  let h = `<div class="hint" style="margin:4px 4px 12px">這些是從 App 以外（例如 Gemini、Gmail 自動記帳、直接改試算表）寫進來的紀錄，確認後才會算進餘額和統計。點店名可以先修改再存。</div>
+    <div class="form-group">${ext.map(row).join('')}</div>
+    <button class="btn" id="xp-ok">${icon('check')}確認勾選的紀錄</button>`;
+  if (S.drafts.length) h += `<button class="btn sec" id="xp-drafts" style="margin-top:8px">${icon('camera')}辨識完還沒儲存的收據（${S.drafts.length}）</button>`;
+  closeSheet('detail');
+  openSheet('detail', `待確認（${ext.length + S.drafts.length}）`, h);
+  const upd = () => { const c = $$('#d-body [data-xc]:checked').length; $('#xp-ok').disabled = !c; $('#xp-ok').lastChild.textContent = `確認勾選的 ${c} 筆`; };
+  $$('#d-body [data-xc]').forEach(x => x.onchange = upd); upd();
+  $('#xp-ok').onclick = async () => {
+    const ids = $$('#d-body [data-xc]:checked').map(x => x.dataset.xc);
+    await confirmExt(ids); renderPage(); sync();
+    toast(`✓ 已確認 ${ids.length} 筆`);
+    if ((S.ext || []).length || S.drafts.length) openPending(); else closeSheet('detail');
+  };
+  if ($('#xp-drafts')) $('#xp-drafts').onclick = () => { closeSheet('detail'); S.multi = { ids: S.drafts.map(d => d.id), errs: [], pending: true }; openMulti(); };
+  $$('#d-body [data-xo]').forEach(b => b.onclick = () => { const t = ext.find(x => x.id === b.dataset.xo); if (!t) return; closeSheet('detail'); setTimeout(() => openEntry({ tx: t }), 150); });
+  $$('#d-body [data-xdel]').forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    if (!await askConfirm('刪除這筆紀錄？試算表裡的這一筆也會刪掉。')) return;
+    await localDeleteTx(b.dataset.xdel); renderPage(); sync();
+    if ((S.ext || []).length || S.drafts.length) openPending(); else { closeSheet('detail'); toast('待確認都處理完了'); }
+  });
+}

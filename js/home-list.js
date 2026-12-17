@@ -171,11 +171,12 @@ function renderHome() {
 
   let banner = '';
   if (!S.conn.url) banner += `<button class="banner" id="bn-conn"><span class="em">${icon('link')}</span><span>尚未連線 Google 試算表，資料暫存在手機。點此設定</span></button>`;
-  if (S.drafts.length) banner += `<button class="banner" id="bn-draft"><span class="em">${icon('clock')}</span><span>待確認 ${S.drafts.length} 件（辨識完還沒儲存），點此確認</span></button>`;
+  const nPend = S.drafts.length + (S.ext || []).length;
+  if (nPend) banner += `<button class="banner" id="bn-draft"><span class="em">${icon('clock')}</span><span>待確認 ${nPend} 件，點此確認</span></button>`;
   if (S.photos) banner += `<div class="banner"><span class="em">${icon('cloudOff')}</span><span>${S.photos} 張收據等待連線後辨識</span></div>`;
   $('#draftBanner').innerHTML = banner;
   if ($('#bn-conn')) $('#bn-conn').onclick = () => openSettings();
-  if ($('#bn-draft')) $('#bn-draft').onclick = () => { S.multi = { ids: S.drafts.map(d => d.id), errs: [], pending: true }; openMulti(); };
+  if ($('#bn-draft')) $('#bn-draft').onclick = openPending;
 
   const vis = new Set(visibleAccounts().filter(a => accRegion(a) === REG()).map(a => a.name));
   const shown = b.list.filter(a => vis.has(a.name));

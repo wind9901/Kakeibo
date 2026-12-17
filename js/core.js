@@ -333,7 +333,10 @@ const S = {
 };
 async function persist(key) { await DB.put('kv', S[key], key); }
 async function reload() {
-  S.txs = (await DB.all('tx')).sort((a, b) => (b.date + (b.createdAt || 0)).localeCompare(a.date + (a.createdAt || 0)));
+  const all = (await DB.all('tx')).sort((a, b) => (b.date + (b.createdAt || 0)).localeCompare(a.date + (a.createdAt || 0)));
+  // 別的工具直接寫進試算表、還沒在 App 裡確認的紀錄：先放待確認，不算進餘額與統計
+  S.ext = all.filter(t => t.ext);
+  S.txs = all.filter(t => !t.ext);
   S.ops = await DB.all('ops');
   S.drafts = await DB.all('drafts');
   S.photos = (await DB.all('photos')).length;
@@ -393,9 +396,10 @@ async function api(action, payload, timeout) {
 const canOnline = () => navigator.onLine && !!S.conn.url && !!S.conn.token;
 
 // ---------- 本機寫入 + 同步佇列 ----------
-const stripTx = t => { const o = Object.assign({}, t); delete o._pending; return o; };
+const stripTx = t => { const o = Object.assign({}, t); delete o._pending; delete o.ext; delete o.unconfirmed; return o; };
 async function localSaveTx(tx, isEdit) {
-  const existed = S.txs.some(x => x.id === tx.id);
+  const existed = S.txs.some(x => x.id === tx.id) || (S.ext || []).some(x => x.id === tx.id);
+  delete tx.ext; delete tx.unconfirmed;
   tx._pending = true;
   await DB.put('tx', tx);
   const ops = await DB.all('ops');
@@ -405,6 +409,12 @@ async function localSaveTx(tx, isEdit) {
   // 已存在的紀錄一律用「取代」送出（伺服器端找不到時就直接新增），避免被當成重複而略過
   else await DB.put('ops', { op: 'add', tx: stripTx(tx), replace: !!isEdit || existed });
   learnStore(tx);
+  await reload();
+}
+/** 待確認（外部寫入）的紀錄直接確認 */
+async function confirmExt(ids) {
+  for (const id of ids) { const t = await DB.get('tx', id); if (t) { delete t.ext; await DB.put('tx', t); } }
+  await DB.put('ops', { op: 'confirm', ids });
   await reload();
 }
 async function localDeleteTx(id) {
@@ -447,7 +457,8 @@ async function sync(manual) {
     const delIds = new Set(rest.filter(o => o.op === 'del').map(o => o.id));
     const localPend = (await DB.all('tx')).filter(t => pendIds.has(t.id));
     const twdPend = {}; rest.filter(o => o.op === 'twdFill').forEach(o => o.items.forEach(x => twdPend[x.id] = x.twd));
-    d.transactions.forEach(t => { if (t.id in twdPend) t.twd = twdPend[t.id]; });
+    const confIds = new Set(rest.filter(o => o.op === 'confirm').flatMap(o => o.ids || [o.id]));
+    d.transactions.forEach(t => { if (t.id in twdPend) t.twd = twdPend[t.id]; if (t.unconfirmed && !confIds.has(t.id)) t.ext = true; delete t.unconfirmed; });
     await DB.replaceAll('tx', d.transactions.filter(t => !pendIds.has(t.id) && !delIds.has(t.id)).concat(localPend));
     const accounts = d.accounts.slice();
     rest.filter(o => o.op === 'account').forEach(o => { if (!accounts.some(a => a.name === o.account.name)) accounts.push(o.account); });

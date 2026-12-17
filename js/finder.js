@@ -4,7 +4,7 @@ const FEATURES = [
   ['記帳', '手動記帳', 'pencil', '記帳 新增 手入力 輸入 記一筆', () => openEntry()],
   ['記帳', 'AI 辨識收據・截圖', 'camera', '收據 拍照 截圖 AI 辨識 レシート 發票 掃描', () => aiMenu()],
   ['記帳', '轉帳・提款・繳卡費', 'transfer', '轉帳 振替 提款 存款 繳卡費 儲值 換匯', () => openEntry({ type: '振替' })],
-  ['記帳', '待確認（辨識完還沒存）', 'clock', '待確認 暫存 稍後 草稿 未確認', () => { if (!S.drafts.length) return toast('目前沒有待確認的項目'); S.multi = { ids: S.drafts.map(d => d.id), errs: [], pending: true }; openMulti(); }],
+  ['記帳', '待確認', 'clock', '待確認 暫存 稍後 草稿 未確認 Gemini Gmail Amazon 外部', () => openPending()],
   ['對帳', '對帳・匯入明細', 'doc', '對帳 匯入 明細 比對 信用卡 銀行 CSV PDF 帳單 statement 照合 重複 漏記 AI對帳', () => startReconcile()],
   ['對帳', '校正帳戶餘額', 'okCircle', '校正 餘額 調整 對不上 差額', () => { go('home'); toast('點帳戶卡片 → 校正餘額'); }],
   ['分析', '日常開銷分析', 'chart', '分析 圖表 分類 趨勢 支出 統計', () => { S.anaMode = 'daily'; go('ana'); }],
@@ -46,7 +46,7 @@ function bindFeatures(root) { $$('[data-feat]', root).forEach(b => b.onclick = (
 /** 設定頁最上面：找功能＋快速前往 */
 function renderSetFinder() {
   const box = $('#set-find'); if (!box) return;
-  const quick = ['對帳・匯入明細', '待確認（辨識完還沒存）', '台灣房貸・貸款', 'ふるさと納税', '出差（報銷）', 'AI 週報・月報'].map(n => FEATURES.findIndex(f => f[1] === n)).filter(i => i >= 0);
+  const quick = ['對帳・匯入明細', '待確認', '台灣房貸・貸款', 'ふるさと納税', '出差（報銷）', 'AI 週報・月報'].map(n => FEATURES.findIndex(f => f[1] === n)).filter(i => i >= 0);
   box.innerHTML = `<div class="set-q"><span>${icon('search')}</span><input id="set-q" type="search" placeholder="找功能或設定，例如：對帳、房貸、Key" autocomplete="off"></div>
     <div id="set-qr"></div>
     <div class="set-quick" id="set-quick"><div class="set-qh">快速前往</div><div class="feat-grid">${quick.map(i => `<button class="featc" data-feat="${i}">${icon(FEATURES[i][2])}<span>${esc(FEATURES[i][1].replace(/（.*）/, ''))}</span></button>`).join('')}</div></div>`;
