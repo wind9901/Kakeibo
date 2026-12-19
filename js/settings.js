@@ -143,6 +143,7 @@ function openSettings(arg) {
   $('#p-queue').checked = !!S.prefs.queuePhotos;
   renderAccMgr();
   $('#ms-day').innerHTML = Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${i + 1 === monthStartDay() ? 'selected' : ''}>${i + 1} 日</option>`).join('');
+  $('#p-recNoAI').checked = recNoAI();
   $('#ms-shift').checked = monthShift(); renderMsPreview(); renderBudgetPane();
   renderCatMgr(); fillSetNav();
   const wasOpen = $('#sh-set').classList.contains('on');

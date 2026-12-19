@@ -876,24 +876,105 @@ function parseMobileSuica(lines) {
   });
   return rows.length ? { rows: rows.reverse(), card: cm ? 'MS' + cm[1] : 'mobilesuica' } : null;
 }
+/** 對帳不用 AI（預設開）：讀檔、分類、對帳都在手機上做；只有截圖或讀不懂的檔案才問要不要交給 AI */
+const recNoAI = () => S.prefs.recNoAI !== false;
+/** 日本信用卡 PDF 明細（楽天、三井住友、JCB、イオン、エポス…）→ 明細列（不用 AI）
+ *  每一列：利用日 → 利用店名（到「本人／家族／1回／分割」或第一個金額為止）→ 第一個金額＝利用金額 */
+function parseJpCard(lines) {
+  const L = lines.map(l => l.map(x => nk(x)).filter(Boolean));
+  const all = L.map(l => l.join(' ')).join('\n');
+  if (/新[臺台]幣/.test(all)) return null;
+  // 帳單年月：取文中最晚的「YYYY年M月」或 YYYY/MM/DD，推算只有月日的年份
+  const ys = [...all.matchAll(/(20\d{2})[年\/.\-](\d{1,2})/g)].map(m => Number(m[1]) * 100 + Number(m[2])).filter(v => v % 100 >= 1 && v % 100 <= 12).sort((a, b) => b - a);
+  const sy = ys.length ? Math.floor(ys[0] / 100) : Number(today().slice(0, 4)), sm = ys.length ? ys[0] % 100 : Number(today().slice(5, 7));
+  const dFull = /^(20\d{2}|\d{2})[\/.\-年](\d{1,2})[\/.\-月](\d{1,2})日?$/, dMD = /^(\d{1,2})[\/月](\d{1,2})日?$/;
+  const toDate = x => {
+    let m = x.match(dFull); if (m) { let y = Number(m[1]); if (y < 100) y += 2000; return `${y}-${pad(m[2])}-${pad(m[3])}`; }
+    m = x.match(dMD); if (!m || Number(m[1]) > 12 || Number(m[2]) > 31) return '';
+    const mo = Number(m[1]); return `${mo > sm ? sy - 1 : sy}-${pad(mo)}-${pad(m[2])}`;
+  };
+  const amt = x => { const s = x.replace(/[¥￥\\円\s]/g, ''); if (!/^[-−△▲]?[\d,]+$/.test(s) || !/\d/.test(s)) return null; const v = Number(s.replace(/[^\d]/g, '')); return /^[-−△▲]/.test(s) ? -v : v; };
+  const stop = /^(本人|家族|ご本人|ご家族|1回|１回|1回払い|1回払|一括|分割|リボ|ボーナス|ボーナス一括|\d+回|\d+回払い|ショッピング|キャッシング|新規|今回|当月)$/;
+  const skip = /合計|小計|お支払|ご請求|請求額|前回|繰越|残高|お支払い金額|振替日|引落|お引落|ポイント|締切|締め日|利用可能|ご利用枠|会員番号|カード番号/;
+  const rows = [];
+  L.forEach(l => {
+    if (l.length < 3) return;
+    let k = 0, date = '';
+    // 「2026」「11」「03」被切開的情況：先把開頭接回一個日期字串
+    const head = [l[0], l[0] + (l[1] || ''), l.slice(0, 3).join('/')];
+    for (let i = 0; i < head.length; i++) { const d = toDate(head[i].replace(/\/+/g, '/')); if (d) { date = d; k = i === 0 ? 1 : i === 1 ? 2 : 3; break; } }
+    if (!date) return;
+    if (l[k] && toDate(l[k])) k++;                 // 有些明細有兩個日期（利用日＋計上日）
+    const desc = [];
+    let a = null, j = k;
+    for (; j < l.length; j++) {
+      const v = amt(l[j]);
+      if (v != null && (desc.length || j > k)) { a = v; break; }
+      if (stop.test(l[j])) { const n = l.slice(j + 1).map(amt).find(x => x != null); if (n != null) a = n; break; }
+      desc.push(l[j]);
+    }
+    const d = joinTok(desc).replace(/\s+/g, ' ').trim();
+    if (a == null || !a || !d || skip.test(d) || /^[\d,\s]+$/.test(d)) return;
+    const refund = a < 0 || /返品|取消|取り消し|キャンセル|返金/.test(d);
+    rows.push({ date, desc: d, amount: Math.abs(a), direction: refund ? 'in' : 'out', kind: refund ? 'refund' : 'purchase', category: refund ? '退款' : (/年会費|手数料/.test(d) ? '其他' : '') });
+  });
+  return rows.length >= 1 ? { rows } : null;
+}
+/** 分類不用 AI：記過的店家 → 以前相似店名最常用的分類 → 關鍵字規則（只用你現有的分類名稱） */
+const CAT_RULES = [
+  [/セブン|ローソン|ファミリーマート|ファミマ|ミニストップ|デイリーヤマザキ|ニューデイズ|newdays|7-eleven|seven|lawson|familymart/i, ['餐飲', '食費', '飲食']],
+  [/マクドナルド|吉野家|松屋|すき家|スターバックス|ドトール|タリーズ|サイゼリヤ|ガスト|モス|ケンタッキー|コメダ|レストラン|食堂|カフェ|居酒屋|ラーメン|寿司|焼肉|ubereats|uber eats|出前館|starbucks|mcdonald/i, ['餐飲', '食費', '飲食']],
+  [/イオン|aeon|西友|イトーヨーカドー|ライフ|サミット|マルエツ|業務スーパー|オーケー|成城石井|スーパー|まいばすけっと|コストコ|costco/i, ['食材/超市', '餐飲', '食費', '日用品']],
+  [/\bjr|鉄道|メトロ|地下鉄|バス|タクシー|\bgo\b|suica|pasmo|icoca|\betc\b|高速|ネクスコ|nexco|航空|\bana\b|\bjal\b|peach|ジェットスター/i, ['交通', '交通費']],
+  [/eneos|エネオス|出光|apollo|コスモ石油|シェル|ガソリン|駐車|パーキング|タイムズ/i, ['汽車', '車', '交通']],
+  [/ドラッグ|マツモトキヨシ|マツキヨ|ウエルシア|スギ薬局|ツルハ|サンドラッグ|ココカラ|クリエイト|病院|クリニック|歯科|薬局/i, ['醫療保健', '醫療', '日用品']],
+  [/ニトリ|ヤマダ電機|ビックカメラ|ヨドバシ|ケーズデンキ|エディオン|ikea/i, ['家具家電', '日用品']],
+  [/ダイソー|セリア|無印|ロフト|ハンズ|ホームセンター|カインズ|コーナン|ドンキ|ドン・キホーテ/i, ['日用品', '購物']],
+  [/amazon|アマゾン|楽天市場|yahoo|ヤフー|メルカリ|zozo/i, ['購物', '日用品', 'ショッピング']],
+  [/ユニクロ|uniqlo|\bgu\b|zara|h&m|しまむら|無印良品|美容院|ヘアサロン/i, ['服飾美容', '服飾', '購物']],
+  [/netflix|spotify|apple\.com|itunes|google|youtube|disney|amazon prime|プライム|hulu|u-next|dazn|nintendo|playstation|steam/i, ['訂閱服務', '娛樂', '訂閱', '通訊']],
+  [/ドコモ|docomo|\bau\b|ソフトバンク|softbank|楽天モバイル|ahamo|povo|linemo|ワイモバイル|\buq\b|nuro|光回線|プロバイダ/i, ['通訊', '電話', '網路']],
+  [/電力|でんき|電気|東京ガス|大阪ガス|ガス|水道/i, ['水電瓦斯', '水電', '光熱費', '居住']],
+  [/ホテル|旅館|じゃらん|楽天トラベル|booking|agoda|airbnb|expedia/i, ['旅行', '旅遊', '娛樂']],
+  [/映画|toho|イオンシネマ|カラオケ|ボウリング/i, ['娛樂']],
+  [/全家|7-11|統一超商|萊爾富|ok超商|全聯|家樂福|美廉社/i, ['食材/超市', '餐飲', '日用品']],
+  [/高鐵|台鐵|捷運|悠遊卡|一卡通|uber|計程車|中油|台塑/i, ['交通', '汽車']],
+];
+function guessCatLocal(desc) {
+  const k = nk(desc).toLowerCase();
+  const names = cats('支出').map(c => c.name);
+  const st = (S.meta.stores || []).find(x => x.category && nk(x.name).toLowerCase() === k);
+  if (st && names.includes(st.category)) return st.category;
+  const cnt = {};
+  S.txs.forEach(t => { if (t.type === '支出' && t.store && t.category && simi(t.store, desc) >= 0.7) cnt[t.category] = (cnt[t.category] || 0) + 1; });
+  const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  if (best && names.includes(best[0])) return best[0];
+  for (const [re, cs] of CAT_RULES) if (re.test(k)) { const hit = cs.find(c => names.includes(c)); if (hit) return hit; }
+  return '';
+}
 async function onStatementFile(f) {
   const isPdfF = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
   if (isPdfF) {
     // モバイルSuica 履歷、台灣信用卡電子帳單：本機直接讀，不用 AI
-    let ms = null, tw = null;
+    let ms = null, tw = null, jp = null;
     try {
       busy(true, '讀取 PDF…');
       const L = await pdfRowsWithPw(f);
-      if (L) { ms = parseMobileSuica(L); if (!ms) tw = parseTwCard(L, f.name); }
+      if (L) { ms = parseMobileSuica(L); if (!ms) tw = parseTwCard(L, f.name); if (!ms && !tw) jp = parseJpCard(L); }
       else { busy(false); return; }
     } catch (e) { console.warn(e); } finally { busy(false); }
     if (tw) {
       // 先用記過的店家猜分類
       const storeCat = {}; (S.meta.stores || []).forEach(x => { if (x.category) storeCat[nk(x.name).toLowerCase()] = x.category; });
-      tw.rows.forEach(r => { if (!r.category) r.category = storeCat[nk(r.desc).toLowerCase()] || ''; });
+      tw.rows.forEach(r => { if (!r.category) r.category = storeCat[nk(r.desc).toLowerCase()] || guessCatLocal(r.desc); });
       const key = tw.bank.slice(0, 2);
       const sug = visibleAccounts().filter(a => a.type !== '貸款' && accRegion(a) === 'tw').find(a => key && (nk(a.name).includes(key) || (key === '台新' && /richart/i.test(a.name)) || (key === '國泰' && /cathay|cube/i.test(a.name))));
       openReconcile(tw.rows, { accountName: tw.bank, currency: 'TWD', suggestedAccount: sug ? sug.name : '', fromLabel: 'PDF' });
+      return;
+    }
+    if (jp) {
+      jp.rows.forEach(r => { if (!r.category) r.category = guessCatLocal(r.desc); });
+      openReconcile(jp.rows, { accountName: '', currency: 'JPY', suggestedAccount: '', fromLabel: 'PDF' });
       return;
     }
     if (ms) {
@@ -920,20 +1001,26 @@ async function onStatementFile(f) {
       }
     } catch (e) {}
   }
-  if (!canOnline()) return toast(navigator.onLine ? '請先連線 Google 試算表' : '這個檔案需要網路才能讀取');
+  let csvLocal = null;
+  if (isCsv) { try { csvLocal = parseStatementCSV(await readTextAuto(f)); } catch (e) {} }
+  if (recNoAI() && !csvLocal) {
+    const why = isCsv ? '這個 CSV 的格式讀不懂' : isPdfF ? '這份 PDF 在手機上讀不到明細（可能是掃描的圖片）' : '截圖需要 AI 才能讀';
+    if (!await askConfirm(`${why}。要交給 AI 讀取嗎？\n\n不想用 AI 的話，建議到卡片公司網站下載 CSV 明細再匯入。`, { ok: '用 AI 讀取' })) return;
+  }
+  if (!csvLocal && !canOnline()) return toast(navigator.onLine ? '請先連線 Google 試算表' : '這個檔案需要網路才能讀取');
   let rows = null, info = { accountName: '', suggestedAccount: '' };
   busy(true, '讀取明細中…', isCsv ? '' : 'AI 辨識中，通常需要 10～30 秒', !isCsv);
   try {
     if (isCsv) {
       const text = await readTextAuto(f);
-      rows = parseStatementCSV(text);
+      rows = csvLocal || parseStatementCSV(text);
       if (!rows) { $('#busySub').textContent = '格式比較特別，交給 AI 讀取中…'; const r = await api('parseStatementText', { text }, 150000); rows = r.transactions; info = r; }
       const need = rows.filter(r => r.direction === 'out' && !r.category);
       // 先用記過的店家猜分類，猜不到的交給 AI
       const storeCat = {}; (S.meta.stores || []).forEach(x => { if (x.category) storeCat[nk(x.name).toLowerCase()] = x.category; });
-      need.forEach(r => { const k = nk(r.desc).toLowerCase(); r.category = storeCat[k] || ''; });
+      need.forEach(r => { const k = nk(r.desc).toLowerCase(); r.category = storeCat[k] || guessCatLocal(r.desc); });
       const rest = need.filter(r => !r.category);
-      if (rest.length) { $('#busySub').textContent = `AI 分類中（${rest.length} 筆）…`; try { const c = await api('classify', { items: rest.map(r => ({ desc: r.desc })) }, 120000); rest.forEach((r, i) => r.category = c[i] || ''); } catch (e) {} }
+      if (rest.length && !recNoAI() && canOnline()) { $('#busySub').textContent = `AI 分類中（${rest.length} 筆）…`; try { const c = await api('classify', { items: rest.map(r => ({ desc: r.desc })) }, 120000); rest.forEach((r, i) => r.category = c[i] || ''); } catch (e) {} }
     } else {
       const isPdf = f.type === 'application/pdf';
       const b64 = isPdf ? await readB64(f) : await compress(f, 2400, .9);
@@ -1091,7 +1178,7 @@ function openReconcile(rows, info) {
   renderReconcile();
   // 自動對帳：程式對不上的，自動交給 AI 判斷（背景進行）
   const left = rows.filter(r => r.status !== 'match').length;
-  if (left && canOnline()) setTimeout(() => { if (S.rec && S.rec.rows === rows && !S.rec.ai) $('#rc-ai') && $('#rc-ai').click(); }, 400);
+  if (left && canOnline() && !recNoAI()) setTimeout(() => { if (S.rec && S.rec.rows === rows && !S.rec.ai) $('#rc-ai') && $('#rc-ai').click(); }, 400);
 }
 function renderReconcile() {
   const R = S.rec, rows = R.rows;
