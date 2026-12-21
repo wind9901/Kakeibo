@@ -1,0 +1,31 @@
+name: Kakeibo backend
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "更新原部署（未勾選只檢查）"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['backend/**', 'tests/backend.cjs', 'tests/deploy.cjs', '.github/workflows/backend.yml']
+permissions:
+  contents: read
+concurrency:
+  group: kakeibo-production
+  cancel-in-progress: false
+jobs:
+  backend:
+    if: github.ref == 'refs/heads/main' && github.repository == 'wind9901/Kakeibo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node tests/deploy.cjs
+      - name: Verify and update existing Google deployment
+        env:
+          CONFIG: ${{ secrets.KAKEIBO_GAS }}
+          APPLY: ${{ inputs.deploy || (github.event_name == 'push' && vars.KAKEIBO_AUTO == 'true') }}
+        run: node backend/deploy.cjs

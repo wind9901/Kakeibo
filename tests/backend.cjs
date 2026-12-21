@@ -72,6 +72,7 @@ function other(req,t,e,e2,raw) {
   sh.clear();
 }
 function saveSettings_(s) {}`;
+module.exports = sample;
 const result = upgrade(sample, helper);
 const calls = [];
 const ctx = vm.createContext({Utilities:{newBlob:s=>({getBytes:()=>Buffer.from(s)})}});
