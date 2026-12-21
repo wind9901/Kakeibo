@@ -85,3 +85,12 @@ assert.equal(calls[0][1][0][1],'茶');
 assert.throws(()=>ctx.saveSettings_({loans:{value:'貸'.repeat(3000)}}),/設定過大/);
 assert.throws(()=>upgrade(result,helper));
 console.log('Upgrade PASS');
+for (const gap of ['\n', '\n  \n\t', ' // 品項\r\n  ', '\n  /* 品項 */\n  ']) {
+  const variant = sample.replace("'是']);\n\n  const items", "'是']);"+gap+"const items");
+  const fixed = upgrade(variant, helper);
+  new vm.Script(fixed);
+  assert.ok(fixed.includes("const mainRow = [tx.id, '是'];"));
+  assert.equal(fixed.match(/let itemRows = \[\]/g).length,1);
+}
+assert.throws(()=>upgrade(sample.replace('const items = (tx.items','const items = (other.items'),helper),/無法定位/);
+assert.throws(()=>upgrade(sample.replace("[tx.id, '是']","[tx.id, '']"),helper),/確認欄/);

@@ -7,7 +7,19 @@ function upgrade(source, helper) {
   change('if (replace) deleteTx_(tx.id);\n  else if (txExists_(tx.id))', 'if (!replace && txExists_(tx.id))');
   change('if (!(original > 0))', 'if (!Number.isFinite(original) || !(original > 0))');
   change('sheet_(SH.TX).appendRow([tx.id,', 'const mainRow = [tx.id,');
-  change("'是']);\n\n  const items = (tx.items", "'是'];\n  let itemRows = [];\n  const items = (tx.items");
+  // 只處理 addTx_ 內的主列與品項交界，容許縮排、空行與行尾註解。
+  const start = s.indexOf('const mainRow = [tx.id,');
+  const end = s.indexOf('\nfunction ', start);
+  const body = s.slice(start, end < 0 ? s.length : end);
+  const boundary = /\]\s*\)\s*;((?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*)(?=const\s+items\s*=\s*\(\s*tx\.items\b)/g;
+  const matches = [...body.matchAll(boundary)];
+  if (matches.length !== 1) throw Error('版本不符或已更新，無法定位交易列與品項');
+  const match = matches[0];
+  if (!/['"]是['"]\s*,?\s*$/.test(body.slice(0, match.index))) {
+    throw Error('版本不符或已更新，請核對交易列末尾的確認欄');
+  }
+  const offset = start + match.index;
+  s = s.slice(0, offset) + '];' + match[1] + 'let itemRows = [];\n  ' + s.slice(offset + match[0].length);
   change('const rows = items.map(it => [tx.id,', 'itemRows = items.map(it => [tx.id,');
   change(`    const sh = sheet_(SH.ITEMS);
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
