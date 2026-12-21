@@ -34,3 +34,17 @@ async function test(){
   console.log('Deployment PASS');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});
+
+const {prepare,diagnostic}=require('../backend/deploy.cjs');
+assert.equal(diagnostic(Error('private project details')), '部署中止，未預期的錯誤');
+const fixture = source=>({files:[
+  {name:'appsscript',type:'JSON',source:'{}'},
+  {name:'Blank',type:'SERVER_JS'},
+  {name:'Code',type:'SERVER_JS',source:sample+'\n// ai-kakeibo\nfunction doPost(){} function push_(){}'+source}
+]});
+assert.equal(prepare(fixture('')).files[1].source,'');
+assert.throws(()=>prepare(fixture(' private invalid syntax')),e=>
+  diagnostic(e).includes('語法檢查失敗') && !diagnostic(e).includes('private'));
+const altered=fixture('');
+altered.files[2].source=altered.files[2].source.replace('deleteTx_(tx.id)','private');
+assert.throws(()=>prepare(altered),e=>diagnostic(e).includes('版本不符') && !diagnostic(e).includes('private'));

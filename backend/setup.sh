@@ -28,7 +28,10 @@ const {client_id,client_secret,refresh_token}=require('./.clasprc.json').tokens.
 if(!client_id || !client_secret || !refresh_token) throw Error('Google 授權不完整');
 process.stdout.write(JSON.stringify({script:process.argv[2],id:process.argv[3],credentials:{client_id,client_secret,refresh_token}}));
 JS
-CONFIG="$(cat config)" APPLY=false node "$root/backend/deploy.cjs"
+until CONFIG="$(cat config)" APPLY=false node "$root/backend/deploy.cjs"; do
+  read -rp '檢查未通過。按 Enter 重試，輸入 q 結束（等待 10 分鐘）：' -t 600 retry || exit 1
+  [[ -z $retry ]] || exit 1
+done
 read -rp '將授權存入 wind9901/Kakeibo Actions，並啟用 main 後端自動部署？輸入 YES 確認：' answer
 [[ $answer == YES ]] || exit 1
 gh secret set KAKEIBO_GAS -R "$repo" < config

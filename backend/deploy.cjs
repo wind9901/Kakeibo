@@ -2,16 +2,29 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const upgrade = require('./upgrade.js');
 const helper = fs.readFileSync(__dirname + '/write.gs','utf8').trim();
-const check = (value, error) => { if (!value) throw Error(error); };
-const snapshot = project => JSON.stringify(project.files.map(({name,type,source}) =>
+class DeploymentError extends Error {}
+const check = (value, error) => { if (!value) throw new DeploymentError(error); };
+function diagnostic(e) {
+  if (e instanceof DeploymentError) return e.message;
+  if (e.name === 'TimeoutError') return '連線逾時，請重試';
+  if (e.message === 'fetch failed') return '無法連線至 Google，請檢查網路';
+  return '部署中止，未預期的錯誤';
+}
+const snapshot = project => JSON.stringify(project.files.map(({name,type,source='' }) =>
   [name,type,source.replace(/\r\n/g,'\n')]).sort((a,b)=>a[0].localeCompare(b[0])));
 function prepare(project) {
-  const files = project.files.map(({name,type,source})=>({name,type,source}));
+  const files = project.files.map(({name,type,source='' })=>({name,type,source}));
   const candidates = files.filter(f=>f.type==='SERVER_JS' && /function addTx_\(/.test(f.source));
   check(candidates.length===1 && files.some(f=>f.name==='appsscript' && f.type==='JSON'),'找不到唯一的 Kakeibo 主程式或 manifest');
   const f = candidates[0];
   check(['function doPost(', 'function push_(', 'ai-kakeibo'].every(x=>f.source.includes(x)), '非預期專案');
-  if (!f.source.includes('function writeLedgerRows_(')) f.source = upgrade(f.source,helper);
+  if (!f.source.includes('function writeLedgerRows_(')) {
+    try { f.source = upgrade(f.source,helper); }
+    catch (e) {
+      if (e.message.startsWith('版本不符或已更新')) throw new DeploymentError(e.message);
+      throw new DeploymentError('後端程式轉換失敗');
+    }
+  }
   else {
     const marker = '// 原地更新，品項和交易列都保留舊值';
     const at = f.source.indexOf(marker);
@@ -20,7 +33,13 @@ function prepare(project) {
     // Do not discard edits to the helper. Future revisions must migrate known versions explicitly.
     check(f.source.slice(at).replace(/\r\n/g,'\n').trim()===helper,'輔助函式不同，請先新增遷移步驟');
   }
-  for (const file of files) if (file.type==='SERVER_JS') new vm.Script(file.source);
+  for (const [index,file] of files.entries()) if (file.type==='SERVER_JS') {
+    try { new vm.Script(file.source); }
+    catch (e) {
+      const line = /^evalmachine\.<anonymous>:(\d+)/.exec(e.stack)?.[1] || '?';
+      throw new DeploymentError('語法檢查失敗，檔案序號 '+(index+1)+'，第 '+line+' 行');
+    }
+  }
   return {files};
 }
 async function run(api,id,apply) {
@@ -55,8 +74,10 @@ async function main() {
   const {script,id,credentials}=JSON.parse(process.env.CONFIG);
   check([script,id].every(x=>typeof x==='string' && /^[\w-]{20,}$/.test(x)),'ID 格式錯誤');
   const request=async(url,opts)=>{
+    const stage = url.includes('oauth2.googleapis.com') ? '更新 Google 授權' :
+      url.includes('/deployments/') ? '核對或更新部署' : url.includes('/versions') ? '建立版本' : '讀寫專案';
     const res=await fetch(url,{...opts,signal:AbortSignal.timeout(60000)});
-    check(res.ok,'Google API HTTP '+res.status);
+    check(res.ok,stage+' Google API HTTP '+res.status);
     return res.json();
   };
   const {client_id,client_secret,refresh_token}=credentials;
@@ -66,8 +87,8 @@ async function main() {
     method,headers:{Authorization:'Bearer '+token.access_token,'Content-Type':'application/json'},body:JSON.stringify(body)});
   console.log(await run(api,id,process.env.APPLY==='true'));
 }
-module.exports={run,prepare};
+module.exports={run,prepare,diagnostic};
 if(require.main===module) main().catch(e=>{
-  console.error(/^(Google API HTTP \d+|[\u3400-\u9fff，。 A-Z_]+)$/.test(e.message)?e.message:'部署中止，請核對授權、專案及程式版本');
+  console.error('部署中止：'+diagnostic(e));
   process.exitCode=1;
 });
