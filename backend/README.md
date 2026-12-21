@@ -1,5 +1,7 @@
 # Apps Script 更新工具
 
+[手機首次設定 GitHub Actions 自動部署](SETUP.md)
+
 此工具適用於 API 版本為 4.17 的 Code.gs。GitHub Pages 更新前端時不會自動部署後端。
 
 1. 備份原始 Code.gs 和試算表。下載 Kakeibo-upgrade.html，在本機瀏覽器開啟。
