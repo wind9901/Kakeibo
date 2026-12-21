@@ -719,7 +719,7 @@ function icAccountFromName(fname) {
 }
 /** 讀 PDF 的文字（pdf.js 只在需要時才載入，離線用過一次後也能用） */
 async function pdfTextRows(f, password) {
-  const lib = await import('./pdf.min.mjs');
+  const lib = await import(new URL('pdf.min.mjs', document.baseURI).href);
   lib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', location.href).href;
   const doc = await lib.getDocument(Object.assign({ data: new Uint8Array(await f.arrayBuffer()) }, password ? { password } : {})).promise;
   const out = [];

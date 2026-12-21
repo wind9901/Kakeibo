@@ -318,7 +318,22 @@ const DB = {
   put(s, v, k) { return this.run(s, 'readwrite', st => k === undefined ? st.put(v) : st.put(v, k)); },
   del(s, k) { return this.run(s, 'readwrite', st => st.delete(k)); },
   all(s) { return this.run(s, 'readonly', st => st.getAll()); },
-  replaceAll(s, arr) { return this.run(s, 'readwrite', st => { st.clear(); arr.forEach(v => st.put(v)); }); },
+  // 在同一個交易內讀取佇列並更新帳目，避免同步與本機寫入交錯。
+  editLedger(edit, readRows = false) {
+    return new Promise((resolve, reject) => {
+      const t = this.db.transaction(['tx', 'ops'], 'readwrite');
+      const tx = t.objectStore('tx'), queue = t.objectStore('ops');
+      const rows = readRows && tx.getAll();
+      const pending = queue.getAll();
+      let result, failure;
+      pending.onsuccess = () => {
+        try { result = edit(tx, queue, pending.result, rows && rows.result); }
+        catch (e) { failure = e; t.abort(); }
+      };
+      t.oncomplete = () => resolve(result);
+      t.onabort = () => reject(failure || t.error || new Error('帳目寫入失敗'));
+    });
+  },
 };
 
 // ---------- 狀態 ----------
@@ -373,15 +388,15 @@ function catInfo(type, name) {
 }
 
 // ---------- API ----------
-async function api(action, payload, timeout) {
-  if (!S.conn.url || !S.conn.token) throw new Error('尚未連線 Google 試算表');
+async function api(action, payload, timeout, conn = S.conn) {
+  if (!conn.url || !conn.token) throw new Error('尚未連線 Google 試算表');
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout || 90000);
   try {
-    const res = await fetch(S.conn.url, {
+    const res = await fetch(conn.url, {
       method: 'POST', redirect: 'follow', signal: ctl.signal,
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({ token: S.conn.token, action }, payload || {})),
+      body: JSON.stringify(Object.assign({ token: conn.token, action }, payload || {})),
     });
     let j;
     try { j = await res.json(); } catch (e) { throw new Error('伺服器回應格式錯誤（請確認部署權限為「所有人」）'); }
@@ -401,28 +416,30 @@ async function localSaveTx(tx, isEdit) {
   const existed = S.txs.some(x => x.id === tx.id) || (S.ext || []).some(x => x.id === tx.id);
   delete tx.ext; delete tx.unconfirmed;
   tx._pending = true;
-  await DB.put('tx', tx);
-  const ops = await DB.all('ops');
-  // 正在送出的操作不能再修改，否則這次的變更會遺失
-  const ex = ops.find(o => o.op === 'add' && o.tx.id === tx.id && !S.inflight.has(o.k));
-  if (ex) { ex.tx = stripTx(tx); await DB.put('ops', ex); }
-  // 已存在的紀錄一律用「取代」送出（伺服器端找不到時就直接新增），避免被當成重複而略過
-  else await DB.put('ops', { op: 'add', tx: stripTx(tx), replace: !!isEdit || existed });
+  await DB.editLedger((rows, queue, ops) => {
+    rows.put(tx);
+    const ex = ops.find(o => o.op === 'add' && o.tx.id === tx.id && !S.inflight.has(o.k));
+    queue.put(ex ? { ...ex, tx: stripTx(tx) } : { op: 'add', tx: stripTx(tx), replace: !!isEdit || existed });
+  });
   learnStore(tx);
   await reload();
 }
 /** 待確認（外部寫入）的紀錄直接確認 */
 async function confirmExt(ids) {
-  for (const id of ids) { const t = await DB.get('tx', id); if (t) { delete t.ext; await DB.put('tx', t); } }
-  await DB.put('ops', { op: 'confirm', ids });
+  await DB.editLedger((tx, queue, ops, rows) => {
+    const selected = new Set(ids);
+    for (const row of rows) if (selected.has(row.id)) { delete row.ext; tx.put(row); }
+    queue.put({ op: 'confirm', ids });
+  }, true);
   await reload();
 }
 async function localDeleteTx(id) {
-  await DB.del('tx', id);
-  const ops = await DB.all('ops');
-  const add = ops.find(o => o.op === 'add' && o.tx.id === id && !S.inflight.has(o.k));
-  if (add) { await DB.del('ops', add.k); if (add.replace) await DB.put('ops', { op: 'del', id }); }
-  else await DB.put('ops', { op: 'del', id });
+  await DB.editLedger((tx, queue, ops) => {
+    tx.delete(id);
+    const add = ops.find(o => o.op === 'add' && o.tx.id === id && !S.inflight.has(o.k));
+    if (add) queue.delete(add.k);
+    if (!add || add.replace) queue.put({ op: 'del', id });
+  });
   await reload();
 }
 function learnStore(tx) {
@@ -445,21 +462,33 @@ async function sync(manual) {
     S.inflight = new Set(ops.map(o => o.k));
     if (ops.length) {
       const r = await api('push', { ops: ops.map(o => { const c = Object.assign({}, o); delete c.k; return c; }) });
-      for (let i = 0; i < ops.length; i++) {
-        await DB.del('ops', ops[i].k);
-        const res = r.results[i];
-        if (res && !res.ok) toast('有一筆同步失敗：' + res.error, 5000);
+      if (!Array.isArray(r?.results) || r.results.length !== ops.length) {
+        throw new Error('同步回覆不完整，已保留待同步操作');
+      }
+      const accepted = ops.filter((o, i) => r.results[i]?.ok === true);
+      await DB.editLedger((tx, queue) => {
+        for (const op of accepted) queue.delete(op.k);
+      });
+      S.ops = await DB.all('ops');
+      if (accepted.length !== ops.length) {
+        const failed = r.results.find(x => x?.ok !== true);
+        throw new Error((ops.length - accepted.length) + ' 筆操作待重試：' + (failed?.error || '未確認成功'));
       }
     }
     const d = await api('pull');
-    const rest = await DB.all('ops');
-    const pendIds = new Set(rest.filter(o => o.op === 'add').map(o => o.tx.id));
-    const delIds = new Set(rest.filter(o => o.op === 'del').map(o => o.id));
-    const localPend = (await DB.all('tx')).filter(t => pendIds.has(t.id));
-    const twdPend = {}; rest.filter(o => o.op === 'twdFill').forEach(o => o.items.forEach(x => twdPend[x.id] = x.twd));
-    const confIds = new Set(rest.filter(o => o.op === 'confirm').flatMap(o => o.ids || [o.id]));
-    d.transactions.forEach(t => { if (t.id in twdPend) t.twd = twdPend[t.id]; if (t.unconfirmed && !confIds.has(t.id)) t.ext = true; delete t.unconfirmed; });
-    await DB.replaceAll('tx', d.transactions.filter(t => !pendIds.has(t.id) && !delIds.has(t.id)).concat(localPend));
+    if (!Array.isArray(d?.transactions) || !Array.isArray(d.accounts)) throw new Error('帳本資料不完整');
+    const rest = await DB.editLedger((tx, queue, rest, rows) => {
+      const pendIds = new Set(rest.filter(o => o.op === 'add').map(o => o.tx.id));
+      const delIds = new Set(rest.filter(o => o.op === 'del').map(o => o.id));
+      const localPend = rows.filter(t => pendIds.has(t.id));
+      const twdPend = {}; rest.filter(o => o.op === 'twdFill').forEach(o => o.items.forEach(x => twdPend[x.id] = x.twd));
+      const confIds = new Set(rest.filter(o => o.op === 'confirm').flatMap(o => o.ids || [o.id]));
+      d.transactions.forEach(t => { if (t.id in twdPend) t.twd = twdPend[t.id]; if (t.unconfirmed && !confIds.has(t.id)) t.ext = true; delete t.unconfirmed; });
+      tx.clear();
+      for (const t of d.transactions) if (!pendIds.has(t.id) && !delIds.has(t.id)) tx.put(t);
+      for (const t of localPend) tx.put(t);
+      return rest;
+    }, true);
     const accounts = d.accounts.slice();
     rest.filter(o => o.op === 'account').forEach(o => { if (!accounts.some(a => a.name === o.account.name)) accounts.push(o.account); });
     const trips = (d.trips || []).slice();

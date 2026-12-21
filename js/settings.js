@@ -62,7 +62,7 @@ try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =
 
 function fillSetNav() {
   renderLook(); renderLog(); renderBrokers();
-  if ($('#pw-clear')) { const n = pdfPwList().length; $('#pw-clear').textContent = n ? `清除 ${n} 組` : '沒有記住'; $('#pw-clear').disabled = !n; $('#pw-clear').onclick = async () => { if (await askConfirm('清除這台裝置記住的 PDF 密碼？')) { pdfPwSave([]); fillSetNav(); toast('已清除'); } }; }
+  if ($('#pw-clear')) { const n = pdfPwList().length; $('#pw-clear').textContent = n ? `清除 ${n} 組` : '沒有記住'; $('#pw-clear').disabled = !n; $('#pw-clear').onclick = async () => { if (await askConfirm('清除這台裝置記住的 PDF 密碼？')) { pdfPwSave([]); if (pdfPwList().length) return toast('清除失敗，請檢查瀏覽器儲存權限'); fillSetNav(); toast('已清除'); } }; }
   const st = S.meta.settings;
   const nv = {
     conn: !S.conn.url ? '未連線' : navigator.onLine ? (pendingCount() ? pendingCount() + ' 筆待同步' : '已同步') : '離線',
@@ -395,12 +395,25 @@ function newAccountPane(tag) {
   setTimeout(() => $('#na-name').focus(), 300);
 }
 async function testConn() {
-  S.conn = { url: $('#c-url').value.trim(), token: $('#c-token').value.trim() };
-  await persist('conn');
-  if (!S.conn.url) return toast('請貼上 API 網址');
+  const candidate = { url: $('#c-url').value.trim(), token: $('#c-token').value.trim() };
+  if (!candidate.url || !candidate.token) return toast('請填寫 API 網址與連線碼');
   busy(true, '連線中…');
   try {
-    await api('ping', {}, 30000);
+    const previous = S.conn;
+    const switching = previous.url && (previous.url !== candidate.url || previous.token !== candidate.token);
+    await api('ping', {}, 30000, candidate);
+    if (S.syncing || S.conn !== previous) throw new Error('帳本正在同步或連線已變更，請稍後再試');
+    if (switching && ((await DB.all('ops')).length || (await DB.all('photos')).length || (await DB.all('drafts')).length)) {
+      // 重新產生連線碼時，舊連線可能已無法同步。只讀取候選帳本，確認身分後才允許上傳。
+      const currentSheet = S.meta.sheetUrl;
+      const target = currentSheet && await api('pull', {}, 90000, candidate);
+      if (!currentSheet || target?.sheetUrl !== currentSheet) {
+        throw new Error('無法確認是原帳本，請先完成同步並處理照片及草稿');
+      }
+    }
+    if (S.syncing || S.conn !== previous) throw new Error('請稍後再試');
+    await DB.put('kv', candidate, 'conn');
+    S.conn = candidate;
     busy(false);
     await sync(true);
     try { S.reports = await api('reports'); persist('reports'); } catch (e) {}
