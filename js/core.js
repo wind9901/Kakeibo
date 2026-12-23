@@ -347,8 +347,17 @@ const S = {
   inv: { lots: [], prices: {}, fx: {}, history: [], updated: '', fetched: 0 },
 };
 async function persist(key) { await DB.put('kv', S[key], key); }
+// 外部寫入的文字日期可能使用斜線或省略前導零。以當地日曆日期比較，避免時區偏移。
+function ledgerDate(value) {
+  const raw = String(value ?? '').trim();
+  const m = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (!m) return raw;
+  return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
+}
 async function reload() {
-  const all = (await DB.all('tx')).sort((a, b) => (b.date + (b.createdAt || 0)).localeCompare(a.date + (a.createdAt || 0)));
+  const all = await DB.all('tx');
+  for (const t of all) t.date = ledgerDate(t.date);
+  all.sort((a, b) => b.date.localeCompare(a.date) || (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
   // 別的工具直接寫進試算表、還沒在 App 裡確認的紀錄：先放待確認，不算進餘額與統計
   S.ext = all.filter(t => t.ext);
   S.txs = all.filter(t => !t.ext);

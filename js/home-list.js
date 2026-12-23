@@ -19,6 +19,10 @@ function go(page) {
   renderPage();
 }
 function renderPage() {
+  // 跨期時跟隨本期，保留使用者手動選取的歷史月份。
+  const current = cycleKey(today());
+  if (S.lastCycle && S.listMonth === S.lastCycle) S.listMonth = current;
+  S.lastCycle = current;
   const d = new Date();
   $('#hdrSub').textContent = `${d.getMonth() + 1}月${d.getDate()}日 星期${'日一二三四五六'[d.getDay()]}`;
   if (S.page === 'home' && !$('#accScroll.reorder')) renderHome();

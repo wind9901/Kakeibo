@@ -20,7 +20,15 @@ function bind() {
   placeRecent(); try { matchMedia('(min-width: 700px)').addEventListener('change', placeRecent); } catch (e) {}
   bindHScroll();
   bindFab(); bindSwipePages();
-  $$('[data-goto]').forEach(b => b.onclick = () => go(b.dataset.goto));
+  $$('[data-goto]').forEach(b => b.onclick = () => {
+    if (b.dataset.goto === 'list' && b.closest('#recentWrap')) {
+      S.listMonth = cycleKey(RT()[0]?.date || today());
+      S.listQ = S.listAcc = '';
+      S.listFilter = '全部';
+      $$('#l-chips .chip[data-f]').forEach(x => x.classList.toggle('on', x.dataset.f === '全部'));
+    }
+    go(b.dataset.goto);
+  });
   $$('[data-close]').forEach(b => b.onclick = () => closeSheet(b.dataset.close));
   ['entry', 'store', 'detail', 'set', 'acc', 'trip'].forEach(n => $('#scrim-' + n).onclick = () => closeSheet(n));
   $('#btnSettings').onclick = () => openSettings();

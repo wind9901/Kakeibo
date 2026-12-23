@@ -21,6 +21,19 @@ with sync_playwright() as driver:
     page.evaluate("""async () => {
       const check = (ok, reason) => { if (!ok) throw Error(reason); };
       const row = id => ({id, date:'2026-01-01', type:'支出', original:1, jpy:1});
+      const dates = [...Array(7).fill('2026/12/17'), '2026-12-17', ...Array(5).fill('2026-12-22'), '2026/1/2'];
+      await DB.editLedger(tx => dates.forEach((date,i)=>tx.put({...row(String(i)),date,currency:'JPY',category:'其他'})));
+      await reload();
+      renderHome();
+      check([...document.querySelectorAll('#recent [data-id]')].slice(0,5).every(el=>Number(el.dataset.id)>=8 && Number(el.dataset.id)<=12), 'recent order');
+      check(S.txs.at(-1).date==='2026-01-02', 'pad short dates');
+      S.listMonth='2026-01'; S.listFilter='收入'; S.listAcc='old'; S.listQ='old';
+      document.querySelector('#recentWrap [data-goto]').click();
+      check(document.querySelector('#l-list [data-day]')?.dataset.day==='2026-12-22', 'latest day');
+      check(document.querySelectorAll('#l-list [data-day="2026-12-17"] .tx').length===8,'group formats');
+      go('home');
+      await DB.editLedger(tx=>{tx.clear()});
+      await reload();
       await DB.editLedger((tx, q) => {
         tx.put(row('abort'));
         q.put({bad: () => {}});
