@@ -5,12 +5,13 @@ const {run}=require('../backend/deploy.cjs');
 async function test(){
   const files=[{name:'Code',type:'SERVER_JS',source:sample+'\n// ai-kakeibo\nfunction doPost(){} function push_(){}'},
     {name:'appsscript',type:'JSON',source:'{}'},{name:'Other',type:'HTML',source:'hello'}];
-  let head={files}, version=7, writes=0;
+  let head={files}, version=7, writes=0, stale=false;
   const versions={7:head};
   async function api(path,method='GET',body){
     if(method!=='GET') writes++;
     if(path==='/deployments/original'){
-      if(method==='PUT') version=body.deploymentConfig.versionNumber;
+      if(method==='PUT') {version=body.deploymentConfig.versionNumber;stale=true;}
+      else if(stale){stale=false;return {deploymentId:'original',deploymentConfig:{versionNumber:7},entryPoints:[{entryPointType:'WEB_APP'}]};}
       return {deploymentId:'original',deploymentConfig:{versionNumber:version},entryPoints:[{entryPointType:'WEB_APP'}]};
     }
     if(path==='/content'){

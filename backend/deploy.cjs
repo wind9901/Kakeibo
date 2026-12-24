@@ -80,8 +80,14 @@ async function run(api,id,apply) {
   const v=(await api('/versions','POST',{description})).versionNumber;
   check(v && snapshot(await api('/content?versionNumber='+v))===desired && await current()===version,'版本驗證失敗');
   await api(deployment,'PUT',{deploymentConfig:{versionNumber:v,manifestFileName:'appsscript',description}});
-  check(await current()===v,'請核對遠端部署版本');
-  return '已更新 v'+version+' → v'+v;
+  // The read endpoint can briefly serve the previous deployment after a successful PUT.
+  for (const delay of [0,1500,3000,6000,12000]) {
+    if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+    const observed=await current();
+    if (observed===v) return '已更新 v'+version+' → v'+v;
+    check(observed===version,'部署版本已被其他操作更改');
+  }
+  throw new DeploymentError('請核對遠端部署版本');
 }
 async function main() {
   if (!process.env.CONFIG && process.env.GITHUB_EVENT_NAME==='push' && process.env.APPLY!=='true') return console.log('尚未設定 Google 授權，僅執行測試');
