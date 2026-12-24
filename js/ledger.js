@@ -941,6 +941,7 @@ const CAT_RULES = [
   [/高鐵|台鐵|捷運|悠遊卡|一卡通|uber|計程車|中油|台塑/i, ['交通', '汽車']],
 ];
 function guessCatLocal(desc) {
+  const preferred = management.category(desc); if (preferred) return preferred;
   const k = nk(desc).toLowerCase();
   const names = cats('支出').map(c => c.name);
   const st = (S.meta.stores || []).find(x => x.category && nk(x.name).toLowerCase() === k);
@@ -966,7 +967,7 @@ async function onStatementFile(f) {
     if (tw) {
       // 先用記過的店家猜分類
       const storeCat = {}; (S.meta.stores || []).forEach(x => { if (x.category) storeCat[nk(x.name).toLowerCase()] = x.category; });
-      tw.rows.forEach(r => { if (!r.category) r.category = storeCat[nk(r.desc).toLowerCase()] || guessCatLocal(r.desc); });
+      tw.rows.forEach(r => { if (!r.category) r.category = management.category(r.desc) || storeCat[nk(r.desc).toLowerCase()] || guessCatLocal(r.desc); });
       const key = tw.bank.slice(0, 2);
       const sug = visibleAccounts().filter(a => a.type !== '貸款' && accRegion(a) === 'tw').find(a => key && (nk(a.name).includes(key) || (key === '台新' && /richart/i.test(a.name)) || (key === '國泰' && /cathay|cube/i.test(a.name))));
       openReconcile(tw.rows, { accountName: tw.bank, currency: 'TWD', suggestedAccount: sug ? sug.name : '', fromLabel: 'PDF' });
@@ -1018,7 +1019,7 @@ async function onStatementFile(f) {
       const need = rows.filter(r => r.direction === 'out' && !r.category);
       // 先用記過的店家猜分類，猜不到的交給 AI
       const storeCat = {}; (S.meta.stores || []).forEach(x => { if (x.category) storeCat[nk(x.name).toLowerCase()] = x.category; });
-      need.forEach(r => { const k = nk(r.desc).toLowerCase(); r.category = storeCat[k] || guessCatLocal(r.desc); });
+      need.forEach(r => { const k = nk(r.desc).toLowerCase(); r.category = management.category(r.desc) || storeCat[k] || guessCatLocal(r.desc); });
       const rest = need.filter(r => !r.category);
       if (rest.length && !recNoAI() && canOnline()) { $('#busySub').textContent = `AI 分類中（${rest.length} 筆）…`; try { const c = await api('classify', { items: rest.map(r => ({ desc: r.desc })) }, 120000); rest.forEach((r, i) => r.category = c[i] || ''); } catch (e) {} }
     } else {

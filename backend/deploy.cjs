@@ -14,7 +14,9 @@ const snapshot = project => JSON.stringify(project.files.map(({name,type,source=
   [name,type,source.replace(/\r\n/g,'\n')]).sort((a,b)=>a[0].localeCompare(b[0])));
 function prepare(project) {
   const files = project.files.map(({name,type,source='' })=>({name,type,source}));
-  const candidates = files.filter(f=>f.type==='SERVER_JS' && /function addTx_\(/.test(f.source));
+  const management = fs.readFileSync(__dirname + '/Management.gs','utf8').trim();
+  const installed = files.find(x=>x.name==='IKURA_Management');
+  const candidates = files.filter(f=>f.type==='SERVER_JS' && f!==installed && /function (?:addTx_|mgAddOriginal_)\(/.test(f.source));
   check(candidates.length===1 && files.some(f=>f.name==='appsscript' && f.type==='JSON'),'找不到唯一的 Kakeibo 主程式或 manifest');
   const f = candidates[0];
   check(['function doPost(', 'function push_(', 'ai-kakeibo'].every(x=>f.source.includes(x)), '非預期專案');
@@ -32,6 +34,19 @@ function prepare(project) {
       /function ledgerLock_\(fn\) \{[^{}]*try \{ return fn\(\); \}\s*finally \{ lock.releaseLock\(\); \}\s*\}\s*$/.test(f.source),'後端版本不符，停止更新');
     // Do not discard edits to the helper. Future revisions must migrate known versions explicitly.
     check(f.source.slice(at).replace(/\r\n/g,'\n').trim()===helper,'輔助函式不同，請先新增遷移步驟');
+  }
+  if (!installed) {
+    function patch(a,b) {
+      check(f.source.split(a).length===2, '管理中心版本不符，請核對 '+a);
+      f.source=f.source.replace(a,()=>b);
+    }
+    patch('const API = {', 'const API = {\n  manage: req => ledgerLock_(() => mgManage_(req)),');
+    patch('settings: settings_(),', 'settings: settings_(), storeRules: mgRules_(),');
+    patch('function addTx_(tx, replace)', 'function mgAddOriginal_(tx, replace)');
+    patch('function deleteTx_(id)', 'function mgDeleteOriginal_(id)');
+    files.push({name:'IKURA_Management',type:'SERVER_JS',source:management});
+  } else {
+    check(installed.source.replace(/\r\n/g,'\n').trim()===management && f.source.includes('mgManage_(req)'), '管理中心版本不同，請先核對變更');
   }
   for (const [index,file] of files.entries()) if (file.type==='SERVER_JS') {
     try { new vm.Script(file.source); }

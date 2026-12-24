@@ -462,7 +462,7 @@ function fillReceipt(r, draftId) {
   E.draftId = draftId || null; E.source = '收據AI';
   $('#e-later').classList.toggle('hidden', !E.draftId);
   setType('支出');
-  E.category = r.category; renderCats();
+  E.category = management.category(r.store) || r.category; renderCats();
   { const m = matchReceiptAccount(r); if (m.name) $('#e-acc').value = m.name; E.accWhy = m.why; }
   setCurrency(r.currency || 'JPY');
   $('#e-amount').value = r.total || '';
@@ -1049,6 +1049,7 @@ function pickStore(s) {
   if (s.address != null && s.address !== '直接使用這個名稱') $('#e-addr').value = s.address || '';
   if (s.phone != null) $('#e-phone').value = s.phone || '';
   E.placeId = s.placeId || '';
+  s = { ...s, category: management.category(s.name) || s.category };
   if (s.category && E.type === '支出' && cats('支出').some(c => c.name === s.category)) { E.category = s.category; renderCats(); }
   showStoreExtra();
   closeSheet('store');

@@ -1218,3 +1218,31 @@ html:not([data-skin]) .feat .fi { background: none; width: 26px; border-radius: 
 html:not([data-skin]) .bud .fill { background: var(--ink); }
 html:not([data-skin]) .bud.warn .fill { background: #d98a1c; }
 html:not([data-skin]) .bud.over .fill { background: var(--red); }
+
+/* 帳本管理中心 */
+#manage { padding-bottom: 32px; overflow-wrap:anywhere; }
+#manage [hidden] { display:none; }
+.mg-top { padding:22px; background:var(--hero-1); color:white; border-radius:20px; display:grid; gap:6px; }
+.mg-top strong { font:600 34px var(--num); }
+.mg-top em, .mg-top span { font-size:13px; font-style:normal; }
+.mg-top small,.mg-top span { opacity:.85; }
+.mg-card { background:var(--surface); color:var(--ink); border:1px solid var(--line); margin:12px 0; border-radius:16px; padding:0 14px; }
+.mg-line,.mg-link { display:flex; align-items:center; gap:8px; padding:14px 0; width:100%; text-align:left; font-size:14px; flex-wrap:wrap; }
+.mg-line>div,.mg-link span { flex:1 1 104px; min-width:0; }
+.mg-line+.mg-line,.mg-link+.mg-link,#mg-ranks details { border-top:1px solid var(--line); }
+.mg-link { border:0; background:transparent; color:var(--ink); }
+.mg-link i { background:var(--brand-soft); color:var(--brand-ink); border-radius:12px; padding:10px; display:flex; margin-right:4px; }
+.mg-link strong { font-size:22px; color:var(--ink-3); }
+.mg-card small,.mg-hint { display:block; color:var(--ink-2); font-size:12px; line-height:1.6; margin-top:4px; }
+.mg-hint { margin:10px 4px; }
+.mg-btn { border:0; font-size:13px; font-weight:600; border-radius:12px; padding:10px; background:var(--brand-soft); color:var(--brand-ink); }
+.mg-btn.primary { color:white; background:var(--hero-1); }
+.mg-btn.back,.mg-btn.danger { background:none; padding-left:0; }
+.mg-btn.danger { color:var(--danger); }
+.mg-card summary { padding:15px 0; font-weight:600; font-size:14px; cursor:pointer; }
+.mg-card label { display:block; font-size:13px; }
+.mg-card input:not([type=checkbox]),.mg-card textarea,.mg-card select { border:1px solid var(--line); padding:10px; width:100%; background:var(--surface-2); color:var(--ink); border-radius:10px; font-size:16px; margin:6px 0 12px; }
+#mg-choices { max-height:28vh; overflow:auto; margin:0 0 12px; }
+#mg-choices label { display:flex; gap:12px; padding:10px 0; align-items:center; }
+#mg-choices input { width:20px; height:20px; accent-color:var(--brand); }
+#mg-choices ~ button { margin:0 8px 14px 0; }

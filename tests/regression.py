@@ -18,6 +18,47 @@ with sync_playwright() as driver:
     page.goto(f'http://127.0.0.1:{server.server_port}/')
     page.wait_for_function('DB.db && navigator.serviceWorker.controller')
     pdf = page.pdf()
+    page.set_viewport_size({'width':390,'height':844})
+    page.evaluate("""() => {
+      S.txs = ['CAFE-A','ＣＡＦＥ A'].map((store,id)=>({
+        id:String(id), date:'2026-12-23', type:'支出', currency:'JPY', store, account:'現金',
+        original:500,jpy:500,category:'餐飲'
+      }));
+      window.oldApi=api;
+      S.conn={url:'mock',token:'mock'}; S.meta.sheetUrl='fake';
+      api=async (action,payload)=>{
+        if(action!=='manage') throw Error('mock only');
+        if(payload.task==='rules') return {rules:payload.rules};
+        if(payload.task==='list') return {entries:[],daily:false};
+        if(payload.task==='history') return {history:[]};
+        if(payload.task==='scan') return {dates:[],invalid:[],repeated:[],orphans:[]};
+        throw Error('unexpected action');
+      };
+      openSettings('manage');
+    }""")
+    def click(action):
+        page.locator(f'#manage [data-mg="{action}"]').click(timeout=4000)
+    page.wait_for_timeout(400)
+    page.screenshot(path='/tmp/ikura-management.png')
+    click('audit')
+    click('scan')
+    assert page.locator('#manage').get_by_text('疑似重複',exact=False).count()
+    click('home')
+    click('shops')
+    click('merge0')
+    page.fill('#mg-brand','My cafe')
+    page.select_option('#mg-cat', label='餐飲')
+    click('save')
+    page.click('#dlg-ok',timeout=3000)
+    page.wait_for_selector('[data-mg="rule0"]',timeout=3000)
+    assert page.evaluate("txMatcher('My cafe')(S.txs[0]) && management.category('cafe-a')==='餐飲' && S.txs[0].store==='CAFE-A'")
+    click('home')
+    click('backup')
+    page.wait_for_selector('[data-mg="toggle"]',timeout=3000)
+    click('home')
+    click('trash')
+    click('home')
+    page.evaluate("""()=>{ closeSheet('set'); api=window.oldApi; S.txs=[]; S.conn={url:'',token:''}; }""")
     page.evaluate("""async () => {
       const check = (ok, reason) => { if (!ok) throw Error(reason); };
       const row = id => ({id, date:'2026-01-01', type:'支出', original:1, jpy:1});

@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict');
-const sample=require('./backend.cjs');
+const sample=require('./backend.cjs').replace('addTx_(tx,replace)','addTx_(tx, replace)')+
+  '\nconst API = {}; function deleteTx_(id){} function pull_(){return {settings: settings_(),}}';
 const {run}=require('../backend/deploy.cjs');
 async function test(){
   const files=[{name:'Code',type:'SERVER_JS',source:sample+'\n// ai-kakeibo\nfunction doPost(){} function push_(){}'},
@@ -28,7 +29,7 @@ async function test(){
   head=versions[7];
   await run(api,'original',true);
   assert.equal(version,8);
-  assert.deepEqual(head.files.slice(1),files.slice(1));
+  assert.deepEqual(head.files.slice(1,3),files.slice(1));
   await run(api,'original',true);
   assert.equal(writes,3);
   console.log('Deployment PASS');

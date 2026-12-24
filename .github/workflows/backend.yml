@@ -8,7 +8,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['backend/**', 'tests/backend.cjs', 'tests/deploy.cjs', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'tests/backend.cjs', 'tests/management.cjs', 'tests/deploy.cjs', '.github/workflows/backend.yml']
 permissions:
   contents: read
 concurrency:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: node tests/deploy.cjs
+      - run: node tests/deploy.cjs && node tests/management.cjs
       - name: Verify and update existing Google deployment
         env:
           CONFIG: ${{ secrets.KAKEIBO_GAS }}

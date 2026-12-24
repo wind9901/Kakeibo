@@ -248,7 +248,7 @@ function txMatcher(q) {
   const toks = norm(q).split(/\s+/).filter(Boolean);
   if (!toks.length) return null;
   return t => {
-    const hay = norm([t.store, t.note, t.category, t.sub, t.account, t.toAccount, t.storeAddress, t.storePhone, t.date, t.type, t.trip ? '出差' : '', isProxy(t) ? '代購' : '', instN(t) ? '分期' : '',
+    const hay = norm([t.store, management.rule(t.store)?.brand, t.note, t.category, t.sub, t.account, t.toAccount, t.storeAddress, t.storePhone, t.date, t.type, t.trip ? '出差' : '', isProxy(t) ? '代購' : '', instN(t) ? '分期' : '',
       (t.items || []).map(i => [i.name, i.name_zh, i.nameZh, i.category].join(' ')).join(' ')].join(' '));
     return toks.every(k => {
       const num = k.replace(/^[¥￥]|^nt\$|,/g, '');

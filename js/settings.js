@@ -3,9 +3,10 @@
 'use strict';
 // ---------- 設定 ----------
 // ---------- 設定（Apple 風格：左側選單、右側內容）----------
-const SET_TITLES = { conn: '連線與同步', ai: 'AI 辨識', acc: '帳戶', cat: '記帳分類', period: '記帳區間', budget: '每月支出上限', look: '外觀', import: '對帳・匯入明細', offline: '離線', about: '其他', log: '版本更新紀錄', brokers: '股票帳戶' };
+const SET_TITLES = { manage: '帳本管理中心', conn: '連線與同步', ai: 'AI 辨識', acc: '帳戶', cat: '記帳分類', period: '記帳區間', budget: '每月支出上限', look: '外觀', import: '對帳・匯入明細', offline: '離線', about: '其他', log: '版本更新紀錄', brokers: '股票帳戶' };
 const setWide = () => matchMedia('(min-width: 700px)').matches;
 function showPane(p, title, back) {
+  if (p === 'manage') management.open();
   S.setPane = p; if (p === 'dyn') S.dynBack = back || 'acc';
   $('#set-wrap').classList.toggle('detail', !!p);
   $$('.set-pane').forEach(x => x.classList.toggle('on', x.dataset.pane === p));
