@@ -17,6 +17,33 @@ with sync_playwright() as driver:
     page.route('https://**/*', lambda route: route.abort())
     page.goto(f'http://127.0.0.1:{server.server_port}/')
     page.wait_for_function('DB.db && navigator.serviceWorker.controller')
+    # Read the actual desktop selection colors after switching panes and themes.
+    contrast = page.evaluate("""() => {
+      openSettings('conn');
+      const luminance = rgb => rgb.match(/[0-9]+/g).slice(0,3).reduce((sum,v,i) => {
+        const c = Number(v)/255;
+        return sum + [0.2126,0.7152,0.0722][i]*(c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+      },0);
+      const items = $$('.set-nav .set-item[data-pane]');
+      if (!items.length) throw Error('desktop menu missing');
+      let min = Infinity;
+      for (const [theme] of THEMES) for (const mode of ['light','dark']) {
+        applyLook({theme,mode});
+        for (const item of items) {
+          item.click();
+          if (!item.classList.contains('on')) throw Error(item.dataset.pane);
+          const bg = luminance(getComputedStyle(item).backgroundColor);
+          for (const el of $$('.lbl,.v,.chev,i svg',item)) {
+            const fg = luminance(getComputedStyle(el).color);
+            min = Math.min(min,(Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05));
+          }
+        }
+      }
+      applyLook(); closeSheet('set');
+      return min;
+    }""")
+    print('Desktop settings minimum contrast', contrast)
+    assert contrast >= 4.5
     pdf = page.pdf()
     page.set_viewport_size({'width':390,'height':844})
     page.evaluate("""() => {
